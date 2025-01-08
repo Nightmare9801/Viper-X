@@ -2,12 +2,7 @@ package examplefuncsplayer;
 
 import battlecode.common.*;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 
 
 /**
@@ -33,15 +28,25 @@ public class RobotPlayer {
 
     /** Array containing all the possible movement directions. */
     static final Direction[] directions = {
-        Direction.NORTH,
-        Direction.NORTHEAST,
-        Direction.EAST,
-        Direction.SOUTHEAST,
-        Direction.SOUTH,
-        Direction.SOUTHWEST,
-        Direction.WEST,
-        Direction.NORTHWEST,
+            Direction.NORTH,
+            Direction.NORTHEAST,
+            Direction.EAST,
+            Direction.SOUTHEAST,
+            Direction.SOUTH,
+            Direction.SOUTHWEST,
+            Direction.WEST,
+            Direction.NORTHWEST,
     };
+
+
+    int numSoldier = 0;
+    int numMopper = 0;
+    int numSplasher = 0;
+    int numTowers = 0;
+
+    static boolean[][] map = null;
+
+    static MapLocation destination;
 
     /**
      * run() is the method that is called when a robot is instantiated in the Battlecode world.
@@ -50,8 +55,11 @@ public class RobotPlayer {
      * @param rc  The RobotController object. You use it to perform actions from this robot, and to get
      *            information on its current status. Essentially your portal to interacting with the world.
      **/
-    @SuppressWarnings("unused")
     public static void run(RobotController rc) throws GameActionException {
+        //Clock.yield();
+        if (map == null) {
+            map = new boolean[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
+        }
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
         //System.out.println("I'm alive");
@@ -73,13 +81,13 @@ public class RobotPlayer {
                 // use different strategies on different robots. If you wish, you are free to rewrite
                 // this into a different control structure!
                 switch (rc.getType()){
-                    case SOLDIER: runSoldier(rc); break; 
+                    case SOLDIER: runSoldier(rc); break;
                     case MOPPER: runMopper(rc); break;
                     case SPLASHER: break; // Consider upgrading examplefuncsplayer to use splashers!
                     default: runTower(rc); break;
-                    }
                 }
-             catch (GameActionException e) {
+            }
+            catch (GameActionException e) {
                 // Oh no! It looks like we did something illegal in the Battlecode world. You should
                 // handle GameActionExceptions judiciously, in case unexpected events occur in the game
                 // world. Remember, uncaught exceptions cause your robot to explode!
@@ -128,10 +136,10 @@ public class RobotPlayer {
         }
 
         // Read incoming messages
-        Message[] messages = rc.readMessages(-1);
+        /*Message[] messages = rc.readMessages(-1);
         for (Message m : messages) {
             System.out.println("Tower received message: '#" + m.getSenderID() + " " + m.getBytes());
-        }
+        }*/
 
         // TODO: can we attack other bots?
     }
@@ -199,7 +207,7 @@ public class RobotPlayer {
      */
     public static void runMopper(RobotController rc) throws GameActionException{
         // Move and attack randomly.
-        Direction dir = directions[rng.nextInt(directions.length)];
+        /*Direction dir = directions[rng.nextInt(directions.length)];
         MapLocation nextLoc = rc.getLocation().add(dir);
         if (rc.canMove(dir)){
             rc.move(dir);
@@ -210,13 +218,45 @@ public class RobotPlayer {
         }
         else if (rc.canAttack(nextLoc)){
             rc.attack(nextLoc);
+        }*/
+
+        MapLocation currLoc = rc.getLocation();
+        boolean moved = false;
+
+        for(Direction dir : directions) {
+            MapLocation nextLoc = rc.getLocation().add(dir);
+            if(nextLoc.x == -1 || nextLoc.y == -1) {
+                continue;
+            }
+            if (rc.canMopSwing(dir)){
+                rc.mopSwing(dir);
+            } else if(rc.canAttack(nextLoc)) {
+                rc.attack(nextLoc);
+            }
+            if(!map[nextLoc.x][nextLoc.y]) {
+                if (rc.canMove(dir)){
+                    rc.move(dir);
+                    map[nextLoc.x][nextLoc.y] = true;
+                    moved = true;
+                    break;
+                }
+            }
         }
+
+        if (!moved) {
+            Direction dir = directions[rng.nextInt(directions.length)];
+            MapLocation nextLoc = rc.getLocation().add(dir);
+            if (rc.canMove(dir)) {
+                rc.move(dir);
+            }
+        }
+
         // We can also move our code into different methods or classes to better organize it!
         updateEnemyRobots(rc);
     }
 
     public static void updateEnemyRobots(RobotController rc) throws GameActionException{
-        // Sensing methods can be passed in a radius of -1 to automatically 
+        // Sensing methods can be passed in a radius of -1 to automatically
         // use the largest possible value.
         RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
         if (enemyRobots.length != 0){

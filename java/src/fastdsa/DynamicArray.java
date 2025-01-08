@@ -1,4 +1,4 @@
-package ViperX.fastdsa;
+package fastdsa;
 
 import java.util.Arrays;
 import java.util.Objects;

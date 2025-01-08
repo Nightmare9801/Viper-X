@@ -44,7 +44,11 @@ public class RobotPlayer {
     int numSplasher = 0;
     int numTowers = 0;
 
-    static boolean[][] map = null;
+    static double probabilityValue = 0.5;
+
+    static boolean[][] visited = null;
+
+    static short[][] map = null;
 
     static MapLocation destination;
 
@@ -55,10 +59,11 @@ public class RobotPlayer {
      * @param rc  The RobotController object. You use it to perform actions from this robot, and to get
      *            information on its current status. Essentially your portal to interacting with the world.
      **/
-    @SuppressWarnings("unused")
     public static void run(RobotController rc) throws GameActionException {
-        if (map == null) {
-            map = new boolean[rc.getMapHeight() + 1][rc.getMapWidth() + 1];
+        //Clock.yield();
+        if (visited == null) {
+            visited = new boolean[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
+            map = new short[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
         }
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
@@ -121,25 +126,25 @@ public class RobotPlayer {
         MapLocation nextLoc = rc.getLocation().add(dir);
         // Pick a random robot type to build.
         int robotType = rng.nextInt(3);
-        if (robotType == 0 && rc.canBuildRobot(UnitType.SOLDIER, nextLoc)){
+        /*if (robotType == 0 && rc.canBuildRobot(UnitType.SOLDIER, nextLoc)){
             rc.buildRobot(UnitType.SOLDIER, nextLoc);
             System.out.println("BUILT A SOLDIER");
         }
-        else if (robotType == 1 && rc.canBuildRobot(UnitType.MOPPER, nextLoc)){
+        else */ if (rc.canBuildRobot(UnitType.MOPPER, nextLoc)){
             rc.buildRobot(UnitType.MOPPER, nextLoc);
             System.out.println("BUILT A MOPPER");
-        }
+        }/*
         else if (robotType == 2 && rc.canBuildRobot(UnitType.SPLASHER, nextLoc)){
             // rc.buildRobot(UnitType.SPLASHER, nextLoc);
             // System.out.println("BUILT A SPLASHER");
             rc.setIndicatorString("SPLASHER NOT IMPLEMENTED YET");
-        }
+        }*/
 
         // Read incoming messages
-        Message[] messages = rc.readMessages(-1);
+        /*Message[] messages = rc.readMessages(-1);
         for (Message m : messages) {
             System.out.println("Tower received message: '#" + m.getSenderID() + " " + m.getBytes());
-        }
+        }*/
 
         // TODO: can we attack other bots?
     }
@@ -220,35 +225,95 @@ public class RobotPlayer {
             rc.attack(nextLoc);
         }*/
 
-        MapLocation currLoc = rc.getLocation();
+        MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
+
         boolean moved = false;
 
-        for(Direction dir : directions) {
-            MapLocation nextLoc = rc.getLocation().add(dir);
-            if(nextLoc.x == -1 || nextLoc.y == -1) {
+        Direction[] dirs = new Direction[100];
+        double[] probabilities = new double[100];
+
+        int i = 0;
+
+        for(MapInfo tile : nearbyTiles) {
+            MapLocation loc = tile.getMapLocation();
+            Direction dir = rc.getLocation().directionTo(tile.getMapLocation());
+            double probability = 0;
+
+            //System.out.println(tile.getPaint());
+
+            PaintType type = tile.getPaint();
+
+            if(type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
+                rc.setIndicatorString(rc.canMopSwing(dir) + ", " + rc.getActionCooldownTurns());
+                if (rc.canMopSwing(dir)) {
+                    System.out.println("MOPPED!!!!!!!!!!!!!!!!!!!!!!!");
+                    rc.mopSwing(dir);
+                }
+                if(rc.canMove(dir)) {
+                    probability += 10;
+                }
+            } else if(type == PaintType.EMPTY) {
+                probability += 0.1;
+            } else {
+                probability += 0.3;
+            }
+
+            if(!visited[loc.x][loc.y]) {
+                probability += 0.3;
+            } else {
+                probability -= 0.1;
+            }
+
+
+
+            short x = -1;
+            if(tile.hasRuin()) {
+                x = 3;
+            } else if(tile.isWall()) {
+                x = 4;
+            } else if(tile.isPassable()) {
+                x = 2;
+                if(rc.canAttack(loc)) {
+                    rc.attack(loc);
+                }
+                if(rc.canMove(dir)) {
+                    probability += 0.2;
+                } else {
+                    probability -= 10;
+                }
+            }
+
+            if(rc.isMovementReady()) {
+                probability += 0.6;
+            } else {
+                probability -= 10;
+            }
+
+            dirs[i] = dir;
+            probabilities[i] = probability + probabilityValue * Math.random() - probabilityValue * Math.random();
+            i++;
+
+            map[loc.x][loc.y] = x;
+        }
+
+        int bestI = 0;
+
+        for(i = 0; i < 8; i++) {
+            if(probabilities[i] == 0.0) {
                 continue;
             }
-            if (rc.canMopSwing(dir)){
-                rc.mopSwing(dir);
-            } else if(rc.canAttack(nextLoc)) {
-                rc.attack(nextLoc);
-            }
-            if(!map[nextLoc.x][nextLoc.y]) {
-                if (rc.canMove(dir)){
-                    rc.move(dir);
-                }
-                map[nextLoc.x][nextLoc.y] = true;
-                moved = true;
-                break;
+            if(probabilities[bestI] < probabilities[i]) {
+                bestI = i;
             }
         }
 
-        if (!moved) {
-            Direction dir = directions[rng.nextInt(directions.length)];
-            MapLocation nextLoc = rc.getLocation().add(dir);
-            if (rc.canMove(dir)) {
-                rc.move(dir);
-            }
+        if(probabilities[bestI] > 0 && rc.canMove(dirs[bestI])){
+            rc.move(dirs[bestI]);
+        }
+        //rc.setIndicatorString(probabilities[bestI] + ", " + dirs[bestI] + ", " + probabilityValue);
+
+        if(rc.getRoundNum() % 50 == 0) {
+            probabilityValue /= 4;
         }
 
         // We can also move our code into different methods or classes to better organize it!
@@ -260,7 +325,7 @@ public class RobotPlayer {
         // use the largest possible value.
         RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
         if (enemyRobots.length != 0){
-            rc.setIndicatorString("There are nearby enemy robots! Scary!");
+            //rc.setIndicatorString("There are nearby enemy robots! Scary!");
             // Save an array of locations with enemy robots in them for possible future use.
             MapLocation[] enemyLocations = new MapLocation[enemyRobots.length];
             for (int i = 0; i < enemyRobots.length; i++){
