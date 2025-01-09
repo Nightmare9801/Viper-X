@@ -2,6 +2,7 @@ package ViperX;
 
 import battlecode.common.*;
 
+import java.util.HashMap;
 import java.util.Random;
 
 
@@ -48,9 +49,16 @@ public class RobotPlayer {
 
     static boolean[][] visited = null;
 
+    static double[][] enemyActivity = null;
+
     static short[][] map = null;
 
+    static Direction lastVisited = null;
+
     static MapLocation destination;
+
+    static int middleX = 0;
+    static int middleY = 0;
 
     /**
      * run() is the method that is called when a robot is instantiated in the Battlecode world.
@@ -64,6 +72,9 @@ public class RobotPlayer {
         if (visited == null) {
             visited = new boolean[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
             map = new short[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
+            enemyActivity = new double[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
+            middleX = visited.length >> 1;
+            middleY = visited[0].length >> 1;
         }
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
@@ -141,10 +152,18 @@ public class RobotPlayer {
         }*/
 
         // Read incoming messages
-        /*Message[] messages = rc.readMessages(-1);
+        Message[] messages = rc.readMessages(-1);
         for (Message m : messages) {
-            System.out.println("Tower received message: '#" + m.getSenderID() + " " + m.getBytes());
-        }*/
+            int msg = m.getBytes();
+            if((msg & 1) == 1){
+                RobotInfo[] allyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+                for (RobotInfo ally : allyRobots) {
+                    if (rc.canSendMessage(ally.location, msg)) {
+                        rc.sendMessage(ally.location, msg);
+                    }
+                }
+            }
+        }
 
         // TODO: can we attack other bots?
     }
@@ -211,94 +230,112 @@ public class RobotPlayer {
      * This code is wrapped inside the infinite loop in run(), so it is called once per turn.
      */
     public static void runMopper(RobotController rc) throws GameActionException{
-        // Move and attack randomly.
-        /*Direction dir = directions[rng.nextInt(directions.length)];
-        MapLocation nextLoc = rc.getLocation().add(dir);
-        if (rc.canMove(dir)){
-            rc.move(dir);
-        }
-        if (rc.canMopSwing(dir)){
-            rc.mopSwing(dir);
-            //System.out.println("Mop Swing! Booyah!");
-        }
-        else if (rc.canAttack(nextLoc)){
-            rc.attack(nextLoc);
-        }*/
+        double enemyActivityFactor = 78;
+        double enemyDecayFactor = 15;
+        double enemyTileCanMove = 10;
+        double wall = 10.0;
+        double canMoveFactor = 10.0;
+        double lastVisitedFactor = 20.5;
+        double centerBiasFactor = 20.0;
+        double visitedFactor = 50.0;
 
         MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
 
         boolean moved = false;
 
-        Direction[] dirs = new Direction[100];
-        double[] probabilities = new double[100];
+        //Direction[] dirs = new Direction[8];
 
-        int i = 0;
+        double[] probabilities = new double[8];
+
+        Message[] messages = rc.readMessages(-1);
+        for (Message m : messages) {
+            int msg = m.getBytes();
+            if((msg & 1) == 1){
+                int x = msg >> 20;
+                int y = msg >> 8;
+                enemyActivity[x][y] += enemyActivityFactor / 2;
+            }
+            System.out.println("Received msg !!!!!!!!!!!!!!!!!!");
+        }
 
         for(MapInfo tile : nearbyTiles) {
             MapLocation loc = tile.getMapLocation();
             Direction dir = rc.getLocation().directionTo(tile.getMapLocation());
             double probability = 0;
 
-            //System.out.println(tile.getPaint());
+            boolean canMove = rc.canMove(dir);
 
             PaintType type = tile.getPaint();
 
-            if(type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
-                rc.setIndicatorString(rc.canMopSwing(dir) + ", " + rc.getActionCooldownTurns());
-                if (rc.canMopSwing(dir)) {
-                    System.out.println("MOPPED!!!!!!!!!!!!!!!!!!!!!!!");
-                    rc.mopSwing(dir);
-                }
-                if(rc.canMove(dir)) {
-                    probability += 10;
-                }
-            } else if(type == PaintType.EMPTY) {
-                probability += 0.1;
-            } else {
-                probability += 0.3;
-            }
-
-            if(!visited[loc.x][loc.y]) {
-                probability += 0.3;
-            } else {
-                probability -= 0.1;
-            }
-
-
-
-            short x = -1;
-            if(tile.hasRuin()) {
-                x = 3;
-            } else if(tile.isWall()) {
-                x = 4;
-            } else if(tile.isPassable()) {
-                x = 2;
-                if(rc.canAttack(loc)) {
+            // Handle enemy paint
+            if (type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
+                if (rc.canAttack(loc)) {
                     rc.attack(loc);
                 }
-                if(rc.canMove(dir)) {
-                    probability += 0.2;
-                } else {
-                    probability -= 10;
+
+                enemyActivity[loc.x][loc.y] += enemyActivityFactor;
+
+                // Broadcast enemy location to nearby allies
+                int coords = (loc.x << 20) | (loc.y << 8) | 1;
+                RobotInfo[] allyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
+                for (RobotInfo ally : allyRobots) {
+                    try {
+                        if (ally != null && ally.location != null && rc.canSendMessage(ally.location, coords)) {
+                            rc.sendMessage(ally.location, coords);
+                        }
+                    } catch (NullPointerException e) {
+                        System.out.println("Oops! Wrong person.");
+                    }
                 }
-            }
 
-            if(rc.isMovementReady()) {
-                probability += 0.6;
+                if (canMove) {
+                    probability += enemyTileCanMove;
+                }
             } else {
-                probability -= 10;
+                // Adjust probability based on paint type
+                probability += (type == PaintType.EMPTY) ? 0.1 : 0.3;
             }
 
-            dirs[i] = dir;
-            probabilities[i] = probability + probabilityValue * Math.random() - probabilityValue * Math.random();
-            i++;
+            probability += visited[loc.x][loc.y] ? -visitedFactor / 2 : visitedFactor;
 
-            map[loc.x][loc.y] = x;
+            // Adjust probability based on tile features
+            if (tile.hasRuin()) {
+                map[loc.x][loc.y] = 3;
+            } else if (tile.isWall()) {
+                map[loc.x][loc.y] = 4;
+                probability -= wall;
+            } else if (tile.isPassable()) {
+                map[loc.x][loc.y] = 2;
+                probability += canMove ? canMoveFactor : -canMoveFactor;
+            } else {
+                map[loc.x][loc.y] = -1;
+            }
+
+            // Factor in movement readiness
+            probability += rc.isMovementReady() ? 0.6 : -10;
+
+            // Decay enemy activity influence
+            double enemyActivityLevel = enemyActivity[loc.x][loc.y];
+            if (enemyActivityLevel > 0) {
+                enemyActivity[loc.x][loc.y] -= enemyDecayFactor;
+                probability += enemyActivityLevel;
+            }
+
+            if(lastVisited == dir && canMove) {
+                probability += lastVisitedFactor;
+            }
+
+            probability += enemyActivity[loc.x][loc.y];
+
+            int l = getDirectionIndex(dir);
+            if(l > -1){
+                probabilities[l] += probability + centerBiasFactor * centerBias(loc);
+            }
         }
 
         int bestI = 0;
 
-        for(i = 0; i < 8; i++) {
+        for(int i = 0; i < 8; i++) {
             if(probabilities[i] == 0.0) {
                 continue;
             }
@@ -307,17 +344,26 @@ public class RobotPlayer {
             }
         }
 
-        if(probabilities[bestI] > 0 && rc.canMove(dirs[bestI])){
-            rc.move(dirs[bestI]);
-        }
-        //rc.setIndicatorString(probabilities[bestI] + ", " + dirs[bestI] + ", " + probabilityValue);
-
-        if(rc.getRoundNum() % 50 == 0) {
-            probabilityValue /= 4;
+        if(probabilities[bestI] > 0 && rc.canMove(directions[bestI])){
+            rc.move(directions[bestI]);
         }
 
+        lastVisited = directions[bestI];
+        rc.setIndicatorString(probabilities[bestI] + ", " + directions[bestI] + ", " + probabilityValue);
+
+        //*/
         // We can also move our code into different methods or classes to better organize it!
         updateEnemyRobots(rc);
+    }
+
+    private static int getDirectionIndex(Direction dir) {
+        if (dir == Direction.CENTER) return -1;
+        return (dir.ordinal() - Direction.NORTH.ordinal() + 8) % 8;
+    }
+
+    private static double centerBias(MapLocation loc) {
+        int distanceToCenter = Math.abs(loc.x - middleX) + Math.abs(loc.y - middleY);
+        return Math.max(0, (map.length + map[0].length) / 2.0 - distanceToCenter) * 0.2;
     }
 
     public static void updateEnemyRobots(RobotController rc) throws GameActionException{
