@@ -44,6 +44,14 @@ public class RobotPlayer {
     static int numSplasher = 0;
     int numTowers = 0;
 
+    static boolean onMission = false;
+    static MapLocation[] attackLoc = new MapLocation[3];
+    static boolean[] visitedLoc = new boolean[3];
+    static int o = 0;
+    static int s = 0;
+
+    static MapLocation currTarget = null;
+
     static double probabilityValue = 0.5;
 
     static boolean[][] visited = null;
@@ -75,6 +83,8 @@ public class RobotPlayer {
             middleX = visited.length >> 1;
             middleY = visited[0].length >> 1;
         }
+
+
         // Hello world! Standard output is very useful for debugging.
         // Everything you say here will be directly viewable in your terminal when you run a match!
         //System.out.println("I'm alive");
@@ -137,24 +147,44 @@ public class RobotPlayer {
 
         int totalUnits = numSoldier + numMopper + numSplasher;
 
+        MapLocation[] identifiedLoc = new MapLocation[3];
+        identifiedLoc[0] = getHorizontalSymmetricalLocation(rc.getLocation());
+        identifiedLoc[1] = getRotationalSymmetricalLocation(rc.getLocation());
+        identifiedLoc[2] = getVerticalSymmetricalLocation(rc.getLocation());
+
+        int[] encoded = new int[3];
+        encoded[0] = (identifiedLoc[0].x << 26) | (identifiedLoc[0].y << 20) | 0b100;
+        encoded[1] = (identifiedLoc[1].x << 26) | (identifiedLoc[1].y << 20) | 0b100;
+        encoded[2] = (identifiedLoc[2].x << 26) | (identifiedLoc[2].y << 20) | 0b100;
+
         if(rc.canUpgradeTower(rc.getLocation()) && totalUnits % 10 == 0 && totalUnits != 0) {
             rc.upgradeTower(rc.getLocation());
             System.out.println("Upgraded !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" + rc.getID());
         } else {// Determine the next unit type based on the ratio
             if (totalUnits % 6 < 3) { // 3 out of 6 should be Soldiers
-                if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
-                    rc.buildRobot(UnitType.SOLDIER, nextLoc);
-                    //System.out.println("BUILT A SOLDIER");
-                    numSoldier++;
-                } else if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
-                    rc.buildRobot(UnitType.SPLASHER, nextLoc);
-                    //System.out.println("BUILT A SPLASHER");
-                    numSplasher++;
+                for (int j = 0; j < 10; j++) {
+                    if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
+                        rc.buildRobot(UnitType.SOLDIER, nextLoc);
+                        double r = Math.random();
+                        if (r < 0.5) {
+                            for (int i : encoded) {
+                                if (rc.canSendMessage(nextLoc, i)) {
+                                    rc.sendMessage(nextLoc, i);
+                                }
+                            }
+                        }
+                        numSoldier++;
+                    }
                 }
             } else if (totalUnits % 6 < 5) { // 2 out of 6 should be Splashers
                 if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
                     rc.buildRobot(UnitType.SPLASHER, nextLoc);
                     //System.out.println("BUILT A SPLASHER");
+                    for (int i : encoded) {
+                        if (rc.canSendMessage(nextLoc, i)) {
+                            rc.sendMessage(nextLoc, i);
+                        }
+                    }
                     numSplasher++;
                 }
             } else { // 1 out of 7 should be Moppers
@@ -179,7 +209,7 @@ public class RobotPlayer {
                 }
             } else if ((msg & 0b10) == 0b10)  {
 
-                MapLocation loc = new MapLocation(msg >> 20, msg >> 8);
+                MapLocation loc = new MapLocation((msg >> 26) & 0b111111, (msg >> 20) & 0b111111);
                 if (rc.onTheMap(loc) && rc.canTransferPaint(loc, rc.getPaint() >> 1)) {
                     rc.transferPaint(loc, rc.getPaint() >> 1);
                     System.out.println("Successfully transferred paint.");
@@ -199,6 +229,26 @@ public class RobotPlayer {
         }
     }
 
+    public static MapLocation getHorizontalSymmetricalLocation(MapLocation loc) {
+        int u = map.length - 2;
+        int k = map[0].length - 2;
+
+        return new MapLocation(loc.x, k - loc.y);
+    }
+
+    public static MapLocation getVerticalSymmetricalLocation(MapLocation loc) {
+        int u = map.length - 2;
+        int k = map[0].length - 2;
+
+        return new MapLocation(u - loc.x, loc.y);
+    }
+
+    public static MapLocation getRotationalSymmetricalLocation(MapLocation loc) {
+        int u = map.length - 2;
+        int k = map[0].length - 2;
+
+        return new MapLocation(u - loc.x, k - loc.y);
+    }
 
     /**
      * Run a single turn for a Soldier.
@@ -206,74 +256,124 @@ public class RobotPlayer {
      */
 
     public static void runSoldier(RobotController rc) throws GameActionException {
-        MapLocation currentLocation = rc.getLocation();
-        MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
-        MapInfo curRuin = null;
-
-        // Search for a nearby ruin that does not already have a tower built
-        for (MapInfo tile : nearbyTiles) {
-            if (tile.hasRuin()) {
-                MapLocation ruinLoc = tile.getMapLocation();
-                boolean towerNearby = rc.senseNearbyRobots(ruinLoc, 1, rc.getTeam()).length > 0;
-
-                // Check if there is a completed tower near the ruin
-
-                if (!towerNearby) {
-                    curRuin = tile;
-                    break;
+        if(!onMission) {
+            Message[] msgs = rc.readMessages(-1);
+            for(Message msg : msgs) {
+                int z = msg.getBytes();
+                if((z & 0b100) == 0b100){
+                    System.out.println("Moving towards target !!!!!!!!!!!!!!!!!!!!!!");
+                    int x = (z >> 26) & 0b111111;
+                    int y = (z >> 20) & 0b111111;
+                    System.out.println("x : "+ x + " y: "+ y);
+                    attackLoc[s] = new MapLocation(x, y);
+                    //System.out.println("Turning on on Mission");
+                    onMission = true;
+                    System.out.println(onMission);
+                    s++;
                 }
             }
         }
 
-        if (curRuin != null) {
-            MapLocation targetLoc = curRuin.getMapLocation();
-            Direction dir = currentLocation.directionTo(targetLoc);
+        if(onMission) {
+            //System.out.println("On Mission !!!!!!!!!!");
+            boolean withinRange = isWithinRange(rc);
 
-            // Move towards the ruin
-            if (rc.canMove(dir)) {
-                rc.move(dir);
-            }
+            attack(rc, withinRange);
 
-            // Dynamically determine the type of tower to build based on the ratio
-            UnitType towerType = getTowerType(rc);
+        } else {
+            //System.out.println(onMission + " Somehow off mission");
+            MapLocation currentLocation = rc.getLocation();
+            MapInfo[] nearbyTiles = rc.senseNearbyMapInfos();
+            MapInfo curRuin = null;
 
-            // Mark the tower pattern if not already marked
-            MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(dir);
-            if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY
-                    && rc.canMarkTowerPattern(towerType, targetLoc)) {
-                rc.markTowerPattern(towerType, targetLoc);
-                System.out.println("Trying to build a " + towerType.name() + " at " + targetLoc);
-            }
+            // Search for a nearby ruin that does not already have a tower built
+            for (MapInfo tile : nearbyTiles) {
+                if (tile.hasRuin()) {
+                    MapLocation ruinLoc = tile.getMapLocation();
+                    boolean towerNearby = rc.senseNearbyRobots(ruinLoc, 1, rc.getTeam()).length > 0;
 
-            // Fill in any spots in the pattern with the appropriate paint
-            for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
-                if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {
-                    boolean useSecondaryColor = patternTile.getMark() == PaintType.ALLY_SECONDARY;
-                    if (rc.canAttack(patternTile.getMapLocation())) {
-                        rc.attack(patternTile.getMapLocation(), useSecondaryColor);
+                    // Check if there is a completed tower near the ruin
+
+                    if (!towerNearby) {
+                        curRuin = tile;
+                        break;
                     }
                 }
             }
 
-            // Complete the tower if the pattern is ready
-            if (rc.canCompleteTowerPattern(towerType, targetLoc)) {
-                rc.completeTowerPattern(towerType, targetLoc);
-                rc.setTimelineMarker("Built a " + towerType.name(), 0, 255, 0);
+            if (curRuin != null) {
+                MapLocation targetLoc = curRuin.getMapLocation();
+                Direction dir = currentLocation.directionTo(targetLoc);
+
+                // Move towards the ruin
+                if (rc.canMove(dir)) {
+                    rc.move(dir);
+                }
+
+                // Dynamically determine the type of tower to build based on the ratio
+                UnitType towerType = getTowerType(rc);
+
+                // Mark the tower pattern if not already marked
+                MapLocation shouldBeMarked = curRuin.getMapLocation().subtract(dir);
+                if (rc.senseMapInfo(shouldBeMarked).getMark() == PaintType.EMPTY
+                        && rc.canMarkTowerPattern(towerType, targetLoc)) {
+                    rc.markTowerPattern(towerType, targetLoc);
+                    System.out.println("Trying to build a " + towerType.name() + " at " + targetLoc);
+                }
+
+                // Fill in any spots in the pattern with the appropriate paint
+                for (MapInfo patternTile : rc.senseNearbyMapInfos(targetLoc, 8)) {
+                    if (patternTile.getMark() != patternTile.getPaint() && patternTile.getMark() != PaintType.EMPTY) {
+                        boolean useSecondaryColor = patternTile.getMark() == PaintType.ALLY_SECONDARY;
+                        if (rc.canAttack(patternTile.getMapLocation())) {
+                            rc.attack(patternTile.getMapLocation(), useSecondaryColor);
+                        }
+                    }
+                }
+
+                // Complete the tower if the pattern is ready
+                if (rc.canCompleteTowerPattern(towerType, targetLoc)) {
+                    rc.completeTowerPattern(towerType, targetLoc);
+                    rc.setTimelineMarker("Built a " + towerType.name(), 0, 255, 0);
+                }
             }
-        }
 
-        // Move and attack randomly if no ruin is available
-        Direction dir = directions[rng.nextInt(directions.length)];
-        MapLocation nextLoc = currentLocation.add(dir);
-        if (rc.canMove(dir)) {
-            rc.move(dir);
-        }
+            // Move and attack randomly if no ruin is available
+            // Attack logic
+            RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
+            if (enemyRobots.length != 0) {
+                int bestI = -1;
+                int bestScore = Integer.MIN_VALUE;
 
-        // Try to paint beneath us as we walk to avoid paint penalties
-        // Avoid wasting paint by re-painting ally tiles
-        MapInfo currentTile = rc.senseMapInfo(rc.getLocation());
-        if (!currentTile.getPaint().isAlly() && rc.canAttack(rc.getLocation())) {
-            rc.attack(rc.getLocation());
+                for (int i = 0; i < enemyRobots.length; i++) {
+                    MapLocation loc = enemyRobots[i].getLocation();
+                    int score = rc.canAttack(loc) ? (rc.senseMapInfo(loc).hasRuin() ? 10 : 1) : -10;
+
+                    if (score > bestScore) {
+                        bestI = i;
+                        bestScore = score;
+                    }
+                }
+
+                MapLocation desiredLoc = enemyRobots[bestI].getLocation();
+                if (rc.canAttack(desiredLoc)) {
+                    rc.attack(desiredLoc);
+                    //break; // Skip movement if an attack is made
+                }
+            } else {
+                Direction dir = directions[rng.nextInt(directions.length)];
+                MapLocation nextLoc = currentLocation.add(dir);
+                if (rc.canMove(dir)) {
+                    rc.move(dir);
+                }
+            }
+
+            // Try to paint beneath us as we walk to avoid paint penalties
+            // Avoid wasting paint by re-painting ally tiles
+            MapInfo currentTile = rc.senseMapInfo(rc.getLocation());
+            if (!currentTile.getPaint().isAlly() && rc.canAttack(rc.getLocation())) {
+                rc.attack(rc.getLocation());
+            }
         }
     }
 
@@ -298,105 +398,250 @@ public class RobotPlayer {
 
     public static void runSplashers(RobotController rc) throws GameActionException {
         // Attack logic
-        RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
-        if (enemyRobots.length != 0) {
-            int bestI = -1;
-            int bestScore = Integer.MIN_VALUE;
 
-            for (int i = 0; i < enemyRobots.length; i++) {
-                MapLocation loc = enemyRobots[i].getLocation();
-                int score = rc.canAttack(loc) ? (rc.senseMapInfo(loc).hasRuin() ? 10 : 1) : -10;
-
-                if (score > bestScore) {
-                    bestI = i;
-                    bestScore = score;
+        if(!onMission) {
+            Message[] msgs = rc.readMessages(-1);
+            for(Message msg : msgs) {
+                int z = msg.getBytes();
+                if((z & 0b100) == 0b100){
+                    System.out.println("Moving towards target !!!!!!!!!!!!!!!!!!!!!!");
+                    int x = (z >> 26) & 0b111111;
+                    int y = (z >> 20) & 0b111111;
+                    System.out.println("x : "+ x + " y: "+ y);
+                    if(s < 3){
+                        attackLoc[s] = new MapLocation(x, y);
+                    }
+                    //System.out.println("Turning on on Mission");
+                    //onMission = true;
+                    //System.out.println(onMission);
+                    s++;
                 }
             }
+        }
 
-            MapLocation desiredLoc = enemyRobots[bestI].getLocation();
-            if (rc.canAttack(desiredLoc)) {
-                rc.attack(desiredLoc);
-                return; // Skip movement if an attack is made
-            }
+        if(onMission) {
+            boolean withinRange = isWithinRange(rc);
+
+            attack(rc, withinRange);
+
         } else {
-            // Attack neutral or enemy tiles if no enemies are nearby
-            for (Direction dir : directions) {
-                MapLocation loc = rc.getLocation().add(dir);
-                if (rc.canAttack(loc) && !rc.senseMapInfo(loc).getPaint().isAlly()) {
-                    rc.attack(loc);
-                    break; // Skip movement if an attack is made
-                }
-            }
-        }
 
-        // Paint collection and signaling
-        if (rc.getPaint() < 150) {
-            RobotInfo[] allyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
-            int message = (rc.getLocation().x << 20) | (rc.getLocation().y << 8) | 0b10;
-            for (RobotInfo ally : allyRobots) {
-                if (rc.canSendMessage(ally.getLocation(), message)) {
-                    rc.sendMessage(ally.getLocation(), message);
-                }
-            }
-        }
 
-        // Movement logic
-        short[] probabilities = new short[8];
-        MapLocation currentLocation = rc.getLocation();
-        boolean canAttack = rc.getPaint() >= 50;
+            boolean hasMoved = false;
+            for(MapInfo info : rc.senseNearbyMapInfos()){
+                MapLocation loc = info.getMapLocation();
+                if (info.hasRuin() && rc.canSenseLocation(loc) && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent())) {
+                    hasMoved = true;
+                    currTarget = loc;
+                    boolean isAttackeable = true;
+                    while (isAttackeable && rc.senseRobotAtLocation(currTarget) != null && rc.senseRobotAtLocation(currTarget).getTeam().equals(rc.getTeam().opponent())) {
+                        if (rc.canAttack(currTarget)) {
+                            System.out.println("Attacking " + currTarget);
+                            rc.attack(currTarget);
+                        } else {
+                            isAttackeable = false;
+                        }
+                    }
 
-        for (MapInfo tile : rc.senseNearbyMapInfos()) {
-            MapLocation loc = tile.getMapLocation();
-            Direction dir = currentLocation.directionTo(loc);
-            int di = getDirectionIndex(dir);
-            if (di < 0) continue;
+                    if (!rc.senseRobotAtLocation(currTarget).getTeam().equals(rc.getTeam().opponent())) {
+                        currTarget = null;
+                    } else {
+                        Direction dir = bugNavigate(rc.getLocation(), currTarget, rc);
+                        if (dir != null && rc.canMove(dir)) {
+                            rc.move(dir);
+                        } else {
+                            Direction moveDir = rc.getLocation().directionTo(currTarget);
+                            if (rc.canMove(moveDir)) {
+                                rc.move(moveDir);
+                            } else {
+                                System.out.println("Cannot move towards " + currTarget + " directly.");
+                            }
+                        }
+                    }
+                } else if(rc.canSenseLocation(loc) && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent())) {
+                    int ID = rc.senseRobotAtLocation(loc).getID();
 
-            PaintType type = tile.getPaint();
-            if (type == PaintType.EMPTY || type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
-                probabilities[di] += 4;
-            } else if (type == PaintType.ALLY_PRIMARY || type == PaintType.ALLY_SECONDARY) {
-                probabilities[di] += 2;
-            } else {
-                probabilities[di] -= 2;
-            }
+                    hasMoved = true;
+                    currTarget = loc;
+                    boolean isAttackeable = true;
+                    while (isAttackeable && rc.senseRobotAtLocation(currTarget) != null && rc.senseRobotAtLocation(currTarget).getTeam().equals(rc.getTeam().opponent())) {
+                        if (rc.canAttack(currTarget)) {
+                            System.out.println("Attacking " + currTarget);
+                            rc.attack(currTarget);
+                        } else {
+                            isAttackeable = false;
+                        }
+                    }
 
-            // Ruin prioritization
-            if (tile.hasRuin() && rc.senseNearbyRobots(1, rc.getTeam().opponent()).length > 0) {
-                probabilities[di] += 15;
-            } else if(tile.hasRuin() && rc.senseNearbyRobots(1, rc.getTeam()).length > 0) {
-                probabilities[di] -= 1000;
-            }
-        }
-
-        // Adjust probabilities based on paint reserves
-        /*if (!canAttack) {
-            for (int i = 0; i < 8; i++) {
-                if (probabilities[i] > 0) {
-                    MapLocation loc = currentLocation.add(directions[i]);
-                    PaintType type = rc.senseMapInfo(loc).getPaint();
-                    if (type == PaintType.ALLY_PRIMARY || type == PaintType.ALLY_SECONDARY) {
-                        probabilities[i] += 10;
-                    } else if (type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
-                        probabilities[i] -= 3;
+                    if (!rc.senseRobotAtLocation(currTarget).getTeam().equals(rc.getTeam().opponent())) {
+                        currTarget = null;
+                    } else {
+                        Direction dir = bugNavigate(rc.getLocation(), currTarget, rc);
+                        if (dir != null && rc.canMove(dir)) {
+                            rc.move(dir);
+                        } else {
+                            Direction moveDir = rc.getLocation().directionTo(currTarget);
+                            if (rc.canMove(moveDir)) {
+                                rc.move(moveDir);
+                            } else {
+                                System.out.println("Cannot move towards " + currTarget + " directly.");
+                            }
+                        }
                     }
                 }
             }
-        }*/
 
-        // Find the best movement direction and avoid staying in the same area
-        int bestI = 0;
-        for (int i = 1; i < 8; i++) {
-            if (probabilities[i] > probabilities[bestI]) {
-                bestI = i;
+            if(!hasMoved) {
+                short[] probabilities = new short[8];
+                MapLocation currentLocation = rc.getLocation();
+                boolean hasAttacked = false;
+
+                for (MapInfo tile : rc.senseNearbyMapInfos()) {
+                    MapLocation loc = tile.getMapLocation();
+                    Direction dir = currentLocation.directionTo(loc);
+                    int di = getDirectionIndex(dir);
+                    if (di < 0) continue;
+
+                    PaintType type = tile.getPaint();
+                    if (type == PaintType.EMPTY || type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
+                        probabilities[di] += 10;
+
+                        if(!hasAttacked && rc.canAttack(loc)) {
+                            hasAttacked = true;
+                            rc.attack(loc);
+                        }
+                    } else if (type == PaintType.ALLY_PRIMARY || type == PaintType.ALLY_SECONDARY) {
+                        probabilities[di] += -5;
+                    } else {
+                        probabilities[di] -= 2;
+                    }
+
+                    if(rc.canMove(dir)) {
+                        probabilities[di] += 10;
+                    }
+
+                    if(tile.isWall()) {
+                        probabilities[di] -= 20;
+                    }
+                }
+
+                int bestI = 0;
+                for (int i = 1; i < 8; i++) {
+                    if (probabilities[i] > probabilities[bestI]) {
+                        bestI = i;
+                    }
+                }
+
+                Direction desiredDir = directions[bestI];
+                MapLocation newLocation = currentLocation.add(desiredDir);
+                if (rc.canMove(desiredDir) && !visited[newLocation.x][newLocation.y]) {
+                    rc.move(desiredDir);
+                    //visited[newLocation.x][newLocation.y] = true; // Mark the location as visited
+                }
+
+                MapInfo currentTile = rc.senseMapInfo(rc.getLocation());
+                if (!currentTile.getPaint().isAlly() && rc.canAttack(rc.getLocation()) && !hasAttacked) {
+                    rc.attack(rc.getLocation());
+                }
             }
         }
+    }
 
-        Direction desiredDir = directions[bestI];
-        MapLocation newLocation = currentLocation.add(desiredDir);
-        if (rc.canMove(desiredDir) && !visited[newLocation.x][newLocation.y]) {
-            rc.move(desiredDir);
-            visited[newLocation.x][newLocation.y] = true; // Mark the location as visited
+    private static void attack(RobotController rc, boolean withinRange) throws GameActionException {
+        if (withinRange) {
+            boolean isAttackeable = true;
+            while(isAttackeable && rc.senseRobotAtLocation(attackLoc[o]) != null && rc.senseRobotAtLocation(attackLoc[o]).getTeam().equals(rc.getTeam().opponent())){
+                if (rc.canAttack(attackLoc[o])) {
+                    System.out.println("Attacking " + attackLoc[o]);
+                    rc.attack(attackLoc[o]);
+                } else {
+                    isAttackeable = false;
+                }
+            }
+
+            if(!rc.senseRobotAtLocation(attackLoc[o]).getTeam().equals(rc.getTeam().opponent())) {
+                if(o < 2) {
+                    o++;
+                } else {
+                    System.out.println("Setting of Mission.");
+                    onMission = false;
+                }
+            } else {
+                Direction dir = bugNavigate(rc.getLocation(), attackLoc[o], rc);
+                if(dir != null && rc.canMove(dir)) {
+                    rc.move(dir);
+                } else {
+                    Direction moveDir = rc.getLocation().directionTo(attackLoc[o]);
+                    if (rc.canMove(moveDir)) {
+                        rc.move(moveDir);
+                    } else {
+                        System.out.println("Cannot move towards " + attackLoc[o] + " directly.");
+                    }
+                }
+            }
+        } else {
+            Direction dir = bugNavigate(rc.getLocation(), attackLoc[o], rc);
+            if(dir != null && rc.canMove(dir)) {
+                rc.move(dir);
+            } else {
+                Direction moveDir = rc.getLocation().directionTo(attackLoc[o]);
+                if (rc.canMove(moveDir)) {
+                    rc.move(moveDir);
+                } else {
+                    System.out.println("Cannot move towards " + attackLoc[o] + " directly.");
+                }
+            }
         }
+    }
+
+    private static boolean isWithinRange(RobotController rc) throws GameActionException {
+        //System.out.println("On Mission !!!!!!!!!!");
+        MapInfo[] infos = rc.senseNearbyMapInfos();
+        boolean withinRange = false;
+        for(MapInfo info : infos) {
+            if(info.getMapLocation().equals(attackLoc[o])) {
+                if(info.hasRuin() && rc.senseRobotAtLocation(attackLoc[o]) != null && rc.senseRobotAtLocation(attackLoc[o]).getTeam().equals(rc.getTeam().opponent())) {
+                    withinRange = true;
+                } else {
+                    if(o < 2) {
+                        visitedLoc[o] = true;
+                        o++;
+                    } else {
+                        System.out.println("Setting of Mission.");
+                        onMission = false;
+                    }
+                }
+                break;
+            } else if (info.hasRuin() && rc.senseRobotAtLocation(info.getMapLocation()) != null && rc.senseRobotAtLocation(info.getMapLocation()).getTeam().equals(rc.getTeam().opponent())) {
+                currTarget = info.getMapLocation();
+                boolean isAttackeable = true;
+                while(isAttackeable && rc.senseRobotAtLocation(currTarget) != null && rc.senseRobotAtLocation(currTarget).getTeam().equals(rc.getTeam().opponent())){
+                    if (rc.canAttack(currTarget)) {
+                        System.out.println("Attacking " + currTarget);
+                        rc.attack(currTarget);
+                    } else {
+                        isAttackeable = false;
+                    }
+                }
+
+                if(!rc.senseRobotAtLocation(currTarget).getTeam().equals(rc.getTeam().opponent())) {
+                    currTarget = null;
+                } else {
+                    Direction dir = bugNavigate(rc.getLocation(), currTarget, rc);
+                    if(dir != null && rc.canMove(dir)) {
+                        rc.move(dir);
+                    } else {
+                        Direction moveDir = rc.getLocation().directionTo(currTarget);
+                        if (rc.canMove(moveDir)) {
+                            rc.move(moveDir);
+                        } else {
+                            System.out.println("Cannot move towards " + currTarget + " directly.");
+                        }
+                    }
+                }
+            }
+        }
+        return withinRange;
     }
 
 
@@ -449,9 +694,9 @@ public class RobotPlayer {
         for (Message m : rc.readMessages(-1)) {
             int msg = m.getBytes();
             if ((msg & 1) == 1) {
-                int x = msg >> 20;
-                int y = msg >> 8;
-                //enemyActivity[x][y] += enemyActivityFactor / 2;
+                int x = (msg >> 26) & 0b111111;
+                int y = (msg >> 20) & 0b111111;
+                enemyActivity[x][y] += enemyActivityFactor / 2;
             }
         }
 
@@ -476,7 +721,7 @@ public class RobotPlayer {
                 if (canMove) probability += canMoveFactor;
 
                 // Broadcast enemy location to nearby allies
-                int cords = (loc.x << 20) | (loc.y << 8) | 1;
+                int cords = (loc.x << 26) | (loc.y << 20) | 1;
                 RobotInfo[] allyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
                 for (RobotInfo ally : allyRobots) {
                     try {
@@ -536,9 +781,6 @@ public class RobotPlayer {
             // Fallback to enhanced bug navigation
             bugNavigate(rc);
         }
-
-        // Update enemy robot information
-        updateEnemyRobots(rc);
     }
 
     private static void bugNavigate(RobotController rc) throws GameActionException {
@@ -571,28 +813,5 @@ public class RobotPlayer {
     private static double centerBias(MapLocation loc) {
         int distanceToCenter = Math.abs(loc.x - middleX) + Math.abs(loc.y - middleY);
         return Math.max(0, (map.length + map[0].length) / 2.0 - distanceToCenter) * 0.2;
-    }
-
-    public static void updateEnemyRobots(RobotController rc) throws GameActionException{
-        // Sensing methods can be passed in a radius of -1 to automatically
-        // use the largest possible value.
-        RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
-        if (enemyRobots.length != 0){
-            //rc.setIndicatorString("There are nearby enemy robots! Scary!");
-            // Save an array of locations with enemy robots in them for possible future use.
-            MapLocation[] enemyLocations = new MapLocation[enemyRobots.length];
-            for (int i = 0; i < enemyRobots.length; i++){
-                enemyLocations[i] = enemyRobots[i].getLocation();
-            }
-            RobotInfo[] allyRobots = rc.senseNearbyRobots(-1, rc.getTeam());
-            // Occasionally try to tell nearby allies how many enemy robots we see.
-            /*if (rc.getRoundNum() % 20 == 0){
-                for (RobotInfo ally : allyRobots){
-                    if (ally != null && ally.location != null && rc.canSendMessage(ally.location, enemyRobots.length)){
-                        rc.sendMessage(ally.location, enemyRobots.length);
-                    }
-                }
-            }*/
-        }
     }
 }
