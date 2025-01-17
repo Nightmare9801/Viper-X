@@ -39,7 +39,7 @@ public class PathFind {
 
         // Circumnavigate the obstacle
         Direction bestDirection = null;
-        int minDistance = Integer.MAX_VALUE;
+        double minDistance = Integer.MAX_VALUE;
 
         // Iterate over all possible directions
         for (Direction dir : directions) {
@@ -47,7 +47,7 @@ public class PathFind {
 
             // Check if the move is valid
             if (rc.canMove(dir) && rc.onTheMap(neighbor)) {
-                int distToTarget = neighbor.distanceSquaredTo(target);
+                double distToTarget = Math.sqrt(neighbor.distanceSquaredTo(target));
 
                 // Prefer moves closer to the target and along the m-line
                 if (distToTarget < minDistance || (distToTarget == minDistance && dir == dirToTarget)) {

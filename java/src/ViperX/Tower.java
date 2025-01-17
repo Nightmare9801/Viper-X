@@ -35,9 +35,26 @@ public class Tower {
             map = new int[rc.getMapWidth() + 1][rc.getMapHeight() + 1];
         }
 
-        // Pick a direction to build in.
-        Direction dir = directions[rng.nextInt(directions.length)];
-        MapLocation nextLoc = rc.getLocation().add(dir);
+        switch (rc.getType()) {
+            case UnitType.LEVEL_ONE_DEFENSE_TOWER, UnitType.LEVEL_TWO_DEFENSE_TOWER -> {
+                runDefenseTower(rc);
+                return;
+            }
+            case UnitType.LEVEL_THREE_DEFENSE_TOWER -> {
+                runDefenseTowerLvl3(rc);
+                return;
+            }
+            case UnitType.LEVEL_ONE_MONEY_TOWER, UnitType.LEVEL_TWO_MONEY_TOWER -> {
+                runMoneyTower(rc);
+                return;
+            }
+            case UnitType.LEVEL_THREE_MONEY_TOWER -> {
+                runMoneyTowerLvl3(rc);
+                return;
+            }
+        }
+
+        MapLocation nextLoc = getNextBuildLocation(rc);
 
         /*for (Direction d : directions) {
             if(rc.senseRobotAtLocation(rc.getLocation().add(d)) == null) {
@@ -46,66 +63,32 @@ public class Tower {
             }
         }*/
 
+        if(rc.getID() > 1000 && rc.getType() != UnitType.LEVEL_THREE_PAINT_TOWER) {
+            if(rc.canUpgradeTower(rc.getLocation())) {
+                rc.upgradeTower(rc.getLocation());
+            } else {
+                attack(rc);
+                return;
+            }
+        }
+
         int totalUnits = numSoldier + numMopper + numSplasher;
-
-        MapLocation[] identifiedLoc = new MapLocation[3];
-        identifiedLoc[0] = Utils.getHorizontalSymmetricalLocation(rc.getLocation(), map);
-        identifiedLoc[1] = Utils.getRotationalSymmetricalLocation(rc.getLocation(), map);
-        identifiedLoc[2] = Utils.getVerticalSymmetricalLocation(rc.getLocation(), map);
-
-        int[] encoded = new int[3];
-        encoded[0] = (identifiedLoc[0].x << 26) | (identifiedLoc[0].y << 20) | 0b100;
-        encoded[1] = (identifiedLoc[1].x << 26) | (identifiedLoc[1].y << 20) | 0b100;
-        encoded[2] = (identifiedLoc[2].x << 26) | (identifiedLoc[2].y << 20) | 0b100;
 
         if(rc.canUpgradeTower(rc.getLocation()) && totalUnits % 10 == 0 && totalUnits != 0) {
             rc.upgradeTower(rc.getLocation());
             System.out.println("Upgraded !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" + rc.getID());
-        } else {// Determine the next unit type based on the ratio
-            if (totalUnits % 6 < 3) { // 3 out of 6 should be Soldiers
-                for (int j = 0; j < 10; j++) {
-                    /*if( (rc.senseRobotAtLocation(nextLoc)) != null) {
-                        for (Direction d : directions) {
-                            if(rc.senseRobotAtLocation(rc.getLocation().add(d)) == null) {
-                                nextLoc = rc.getLocation().add(d);
-                                break;
-                            }
-                        }
-                    }*/
-                    if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
-                        rc.buildRobot(UnitType.SOLDIER, nextLoc);
-                        double r = Math.random();
-                        if (r < 0.5) {
-                            for (int i : encoded) {
-                                if (rc.canSendMessage(nextLoc, i)) {
-                                    rc.sendMessage(nextLoc, i);
-                                }
-                            }
-                        }
-                        numSoldier++;
-                    }
-                }
-            } else if (totalUnits % 6 < 5) { // 2 out of 6 should be Splashers
-                if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
-                    rc.buildRobot(UnitType.SPLASHER, nextLoc);
-                    //System.out.println("BUILT A SPLASHER");
-                    for (int i : encoded) {
-                        if (rc.canSendMessage(nextLoc, i)) {
-                            rc.sendMessage(nextLoc, i);
-                        }
-                    }
-                    numSplasher++;
-                }
-            } else { // 1 out of 7 should be Moppers
-                if (rc.canBuildRobot(UnitType.MOPPER, nextLoc)) {
-                    rc.buildRobot(UnitType.MOPPER, nextLoc);
-                    //System.out.println("BUILT A MOPPER");
-                    numMopper++;
-                }
-            }
+        } else {
+
+            buildRobots(rc, nextLoc);
         }
 
         // Read incoming messages
+        messageMethod(rc);
+
+        attack(rc);
+    }
+
+    private static void messageMethod(RobotController rc) throws GameActionException {
         Message[] messages = rc.readMessages(-1);
         for (Message m : messages) {
             int msg = m.getBytes();
@@ -125,15 +108,114 @@ public class Tower {
                 }
             }
         }
+    }
 
-        RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
-        if(enemyRobots.length != 0) {
-            for(int i = 0; i < enemyRobots.length; i++){
-                MapLocation loc = enemyRobots[i].getLocation();
-                if (rc.canAttack(loc)) {
-                    rc.attack(loc);
-                    break;
+    private static MapLocation getNextBuildLocation(RobotController rc) {
+        // Pick a direction to build in.
+        Direction dir = directions[rng.nextInt(directions.length)];
+        return rc.getLocation().add(dir);
+    }
+
+    private static void buildRobots(RobotController rc, MapLocation nextLoc) throws GameActionException {
+        int totalUnits = numSoldier + numMopper + numSplasher;
+
+        MapLocation[] identifiedLoc = new MapLocation[3];
+        identifiedLoc[0] = Utils.getHorizontalSymmetricalLocation(rc.getLocation(), map);
+        identifiedLoc[1] = Utils.getRotationalSymmetricalLocation(rc.getLocation(), map);
+        identifiedLoc[2] = Utils.getVerticalSymmetricalLocation(rc.getLocation(), map);
+
+        int[] encoded = new int[3];
+        encoded[0] = (identifiedLoc[0].x << 26) | (identifiedLoc[0].y << 20) | 0b100;
+        encoded[1] = (identifiedLoc[1].x << 26) | (identifiedLoc[1].y << 20) | 0b100;
+        encoded[2] = (identifiedLoc[2].x << 26) | (identifiedLoc[2].y << 20) | 0b100;
+
+        // Determine the next unit type based on the ratio
+        if (totalUnits % 6 < 3) { // 3 out of 6 should be Soldiers
+            for (int j = 0; j < 10; j++) {
+                /*if( (rc.senseRobotAtLocation(nextLoc)) != null) {
+                    for (Direction d : directions) {
+                        if(rc.senseRobotAtLocation(rc.getLocation().add(d)) == null) {
+                            nextLoc = rc.getLocation().add(d);
+                            break;
+                        }
+                    }
+                }*/
+                if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
+                    rc.buildRobot(UnitType.SOLDIER, nextLoc);
+                    double r = Math.random();
+                    if (r < 0.5) {
+                        for (int i : encoded) {
+                            if (rc.canSendMessage(nextLoc, i)) {
+                                rc.sendMessage(nextLoc, i);
+                            }
+                        }
+                    }
+                    numSoldier++;
                 }
+            }
+        } else if (totalUnits % 6 < 5) { // 2 out of 6 should be Splashers
+            if (rc.canBuildRobot(UnitType.SPLASHER, nextLoc)) {
+                rc.buildRobot(UnitType.SPLASHER, nextLoc);
+                //System.out.println("BUILT A SPLASHER");
+                for (int i : encoded) {
+                    if (rc.canSendMessage(nextLoc, i)) {
+                        rc.sendMessage(nextLoc, i);
+                    }
+                }
+                numSplasher++;
+            }
+        } else { // 1 out of 7 should be Moppers
+            if (rc.canBuildRobot(UnitType.MOPPER, nextLoc)) {
+                rc.buildRobot(UnitType.MOPPER, nextLoc);
+                //System.out.println("BUILT A MOPPER");
+                numMopper++;
+            }
+        }
+    }
+
+    private static void runDefenseTower(RobotController rc) throws GameActionException {
+        if(rc.getPaint() >= 300) {
+            buildRobots(rc, getNextBuildLocation(rc));
+        } else if(rc.canUpgradeTower(rc.getLocation())) {
+            rc.upgradeTower(rc.getLocation());
+        }
+        attack(rc);
+        messageMethod(rc);
+    }
+
+    private static void runDefenseTowerLvl3(RobotController rc) throws GameActionException {
+        if(rc.getPaint() >= 300) {
+            buildRobots(rc, getNextBuildLocation(rc));
+        }
+        attack(rc);
+        messageMethod(rc);
+    }
+
+    private static void runMoneyTower(RobotController rc) throws GameActionException {
+        if(rc.getPaint() >= 300) {
+            buildRobots(rc, getNextBuildLocation(rc));
+        } else if(rc.canUpgradeTower(rc.getLocation())) {
+            rc.upgradeTower(rc.getLocation());
+        }
+        attack(rc);
+        messageMethod(rc);
+    }
+
+    private static void runMoneyTowerLvl3(RobotController rc) throws GameActionException {
+        if(rc.getPaint() >= 300) {
+            buildRobots(rc, getNextBuildLocation(rc));
+        }
+        attack(rc);
+        messageMethod(rc);
+    }
+
+    private static void attack(RobotController rc) throws GameActionException {
+        RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
+        for (RobotInfo enemyRobot : enemyRobots) {
+            MapLocation loc = enemyRobot.getLocation();
+            if (rc.canAttack(loc)) {
+                rc.attack(loc);
+                break;
             }
         }
     }

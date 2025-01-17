@@ -245,7 +245,7 @@ public class Soldier {
     /**
      * Determines the tower type to build based on the desired 3:2:1 ratio.
      */
-    private static UnitType getTowerType(RobotController rc) {
+    /*private static UnitType getTowerType(RobotController rc) {
         int totalTowers = rc.getNumberTowers();
 
         totalTowers -= 1;
@@ -255,6 +255,39 @@ public class Soldier {
             return UnitType.LEVEL_ONE_DEFENSE_TOWER;
         } else {
             return UnitType.LEVEL_ONE_PAINT_TOWER;
+        }
+    }*/
+
+
+    private static UnitType getTowerType(RobotController rc) {
+        int totalTowers = rc.getNumberTowers();
+        int gameRound = rc.getRoundNum();
+        int totalRounds = 2000;
+
+        // Define game phases
+        boolean isEarlyGame = gameRound < totalRounds / 3;
+        boolean isLateGame = gameRound > 2 * totalRounds / 3;
+
+        // Ratios for tower types
+        double moneyRatio = 0.5; // Money towers are always prioritized
+        double defenseRatio = isLateGame ? 0.4 : 0.2; // Defense towers prioritized more in late game
+        double paintRatio = isEarlyGame ? 0.3 : 0.1; // Paint towers prioritized more in early game
+
+        // Normalize ratios
+        double totalRatio = moneyRatio + defenseRatio + paintRatio;
+        moneyRatio /= totalRatio;
+        defenseRatio /= totalRatio;
+        paintRatio /= totalRatio;
+
+        // Generate a random value to determine the tower type
+        double randomValue = Math.random();
+
+        if (randomValue < moneyRatio) {
+            return UnitType.LEVEL_ONE_MONEY_TOWER; // Money tower
+        } else if (randomValue < moneyRatio + defenseRatio) {
+            return UnitType.LEVEL_ONE_DEFENSE_TOWER; // Defense tower
+        } else {
+            return UnitType.LEVEL_ONE_PAINT_TOWER; // Paint tower
         }
     }
 
