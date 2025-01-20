@@ -29,7 +29,7 @@ public class Utils {
         return new MapLocation(u - loc.x, k - loc.y);
     }
 
-    private static void withdrawPaint(RobotController rc, int amount) throws GameActionException {
+    public static void withdrawPaint(RobotController rc, int amount) throws GameActionException {
         for(MapInfo info : rc.senseNearbyMapInfos()) {
             MapLocation loc = info.getMapLocation();
             if(info.hasRuin() && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam())) {

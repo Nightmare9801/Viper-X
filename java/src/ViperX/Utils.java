@@ -3,9 +3,26 @@ package ViperX;
 import battlecode.common.*;
 
 public class Utils {
+    static final Direction[] directions = {
+            Direction.NORTH,
+            Direction.NORTHEAST,
+            Direction.EAST,
+            Direction.SOUTHEAST,
+            Direction.SOUTH,
+            Direction.SOUTHWEST,
+            Direction.WEST,
+            Direction.NORTHWEST,
+    };
+
     public static int getDirectionIndex(Direction dir) {
         if (dir == Direction.CENTER) return -1;
         return (dir.ordinal() - Direction.NORTH.ordinal() + 8) % 8;
+    }
+
+    public static Direction getOppositeDirection(Direction dir) {
+        int index = getDirectionIndex(dir);
+        int oppositeIndex = (index + 4) % directions.length;
+        return directions[oppositeIndex];
     }
 
     public static MapLocation getHorizontalSymmetricalLocation(MapLocation loc, int[][] map) {
@@ -29,7 +46,7 @@ public class Utils {
         return new MapLocation(u - loc.x, k - loc.y);
     }
 
-    private static void withdrawPaint(RobotController rc, int amount) throws GameActionException {
+    static void withdrawPaint(RobotController rc, int amount) throws GameActionException {
         for(MapInfo info : rc.senseNearbyMapInfos()) {
             MapLocation loc = info.getMapLocation();
             if(info.hasRuin() && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam())) {

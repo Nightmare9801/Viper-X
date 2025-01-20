@@ -214,7 +214,7 @@ public class Splasher {
                     if (type == PaintType.EMPTY || type == PaintType.ENEMY_PRIMARY || type == PaintType.ENEMY_SECONDARY) {
                         probabilities[di] += 10;
 
-                        if(!hasAttacked && rc.canAttack(loc) && !tile.hasRuin()) {
+                        if(!hasAttacked && rc.canAttack(loc) && !tile.hasRuin() && !tile.isWall()) {
                             hasAttacked = true;
                             rc.setIndicatorString("Attacking: " + loc);
                             rc.attack(loc);
