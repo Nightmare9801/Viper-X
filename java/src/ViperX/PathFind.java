@@ -22,6 +22,7 @@ public class PathFind {
     static int obstacleStartDist = 0;
     static boolean isTracing = false;
     static Direction tracingDir= null;
+    final static int MAX_NEGATIVE_TILES = 15;
 
     /**
      * Bug navigation logic to reach a target while avoiding obstacles.
@@ -115,6 +116,110 @@ public class PathFind {
                 }
             }
         }
+    }
+
+    public static boolean bug2WithFailure(RobotController rc, MapLocation target) throws GameActionException{
+
+        int negativeTileCount = 0;
+
+        if(!target.equals(prevDest)) {
+            prevDest = target;
+            line = createLine(rc.getLocation(), target);
+        }
+
+        for(MapLocation loc : line) {
+            rc.setIndicatorDot(loc, 255, 0, 0);
+        }
+
+        if(!isTracing) {
+            Direction dir = rc.getLocation().directionTo(target);
+            rc.setIndicatorDot(rc.getLocation().add(dir), 255, 0, 0);
+
+            if(rc.canMove(dir)){
+                rc.move(dir);
+            } else {
+                isTracing = true;
+                obstacleStartDist = rc.getLocation().distanceSquaredTo(target);
+                tracingDir = dir;
+            }
+        } else {
+            if(line.contains(rc.getLocation()) && rc.getLocation().distanceSquaredTo(target) < obstacleStartDist) {
+                isTracing = false;
+            }
+
+            for(int i = 0; i < 9; i++){
+                if(rc.canMove(tracingDir)){
+                    rc.move(tracingDir);
+                    negativeTileCount++;
+                    tracingDir = tracingDir.rotateRight();
+                    tracingDir = tracingDir.rotateRight();
+                    break;
+                } else {
+                    tracingDir = tracingDir.rotateLeft();
+                }
+                if (rc.getPaint() < 50) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public static boolean bug2WithFailureWithRuins(RobotController rc, MapLocation target) throws GameActionException{
+
+        if(!target.equals(prevDest)) {
+            prevDest = target;
+            line = createLine(rc.getLocation(), target);
+        }
+
+        for(MapLocation loc : line) {
+            rc.setIndicatorDot(loc, 255, 0, 0);
+        }
+
+        if(!isTracing) {
+            Direction dir = rc.getLocation().directionTo(target);
+            rc.setIndicatorDot(rc.getLocation().add(dir), 255, 0, 0);
+
+            if(rc.canMove(dir)){
+                rc.move(dir);
+            } else {
+                isTracing = true;
+                obstacleStartDist = rc.getLocation().distanceSquaredTo(target);
+                tracingDir = dir;
+            }
+        } else {
+            if(line.contains(rc.getLocation()) && rc.getLocation().distanceSquaredTo(target) < obstacleStartDist) {
+                isTracing = false;
+            }
+
+            for(int i = 0; i < 9; i++){
+                if(rc.canMove(tracingDir)){
+                    rc.move(tracingDir);
+                    if (isEnemyTowersNearby(rc)) {
+                        return true;
+                    }
+                    tracingDir = tracingDir.rotateRight();
+                    tracingDir = tracingDir.rotateRight();
+                    break;
+                } else {
+                    tracingDir = tracingDir.rotateLeft();
+                }
+
+                if (rc.getPaint() < 50) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public static boolean isEnemyTowersNearby(RobotController rc) throws GameActionException {
+        for (MapLocation loc : rc.senseNearbyRuins(8)) {
+            if(rc.canSenseLocation(loc) && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Bresenham's line algorithm for bug2

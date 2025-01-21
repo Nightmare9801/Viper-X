@@ -63,7 +63,7 @@ public class Tower {
             }
         }*/
 
-        if(rc.getID() > 1000 && rc.getType() != UnitType.LEVEL_THREE_PAINT_TOWER) {
+        if(rc.getID() > 1000 && rc.getType() != UnitType.LEVEL_THREE_PAINT_TOWER && rc.getHealth() > 250) {
             if(rc.canUpgradeTower(rc.getLocation())) {
                 rc.upgradeTower(rc.getLocation());
             } else {
@@ -143,7 +143,8 @@ public class Tower {
                 if (rc.canBuildRobot(UnitType.SOLDIER, nextLoc)) {
                     rc.buildRobot(UnitType.SOLDIER, nextLoc);
                     double r = Math.random();
-                    if (r < 0.5) {
+                    double correction =  -((double) rc.getMapHeight() + rc.getMapWidth()) / 50 + ((double) rc.getRoundNum()) / 2000;
+                    if (r < 0.5 + correction) {
                         for (int i : encoded) {
                             if (rc.canSendMessage(nextLoc, i)) {
                                 rc.sendMessage(nextLoc, i);
@@ -152,6 +153,10 @@ public class Tower {
                     } else if (r < 0.65) {
                         if(rc.canSendMessage(nextLoc, 0b1 << 23)) {
                             rc.sendMessage(nextLoc, 0b1 << 23);
+                        }
+                    } else if (r < 0.75) {
+                        if(rc.canSendMessage(nextLoc, 0b1 << 22)) {
+                            rc.sendMessage(nextLoc, 0b1 << 22);
                         }
                     }
                     numSoldier++;

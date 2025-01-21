@@ -3,6 +3,8 @@ package ViperX;
 import battlecode.common.*;
 import java.util.Random;
 
+import static ViperX.PathFind.bug2;
+
 public class Splasher {
 
     static MapLocation currTarget = null;
@@ -14,6 +16,9 @@ public class Splasher {
 
     static boolean[][] visited = null;
     static final Random rng = new Random(6147);
+
+    static MapLocation[] detectedTowers = new MapLocation[144];
+    static int head = 0;
 
     /** Array containing all possible movement directions. */
     static final Direction[] directions = {
@@ -38,6 +43,8 @@ public class Splasher {
         } else {
             exploreAndAttack(rc);
         }
+
+        senseTowers(rc);
     }
 
     private static void processMessages(RobotController rc) throws GameActionException {
@@ -53,7 +60,7 @@ public class Splasher {
                 }
             }
         }
-        onMission = attackCount > 0;
+        //onMission = attackCount > 0;
     }
 
     private static void executeMission(RobotController rc) throws GameActionException {
@@ -64,17 +71,154 @@ public class Splasher {
     private static void exploreAndAttack(RobotController rc) throws GameActionException {
         boolean moved = false;
 
-        for (RobotInfo enemy : rc.senseNearbyRobots()) {
+        /*for (RobotInfo enemy : rc.senseNearbyRobots()) {
             if (enemy.getTeam().equals(rc.getTeam().opponent())) {
                 currTarget = enemy.getLocation();
                 attackAndMoveTowards(rc, currTarget);
                 moved = true;
                 break;
             }
+        }*/
+
+        if (rc.getPaint() < 51) {
+            withdrawPaintMicro(rc, 250);
+        }
+
+        if (rc.getPaint() > 100) {
+            for (RobotInfo enemy : rc.senseNearbyRobots(8, rc.getTeam().opponent())) {
+                MapLocation loc = enemy.getLocation();
+                if (rc.canSenseLocation(loc) && rc.senseMapInfo(loc).hasRuin()) {
+                    moveToTarget(rc, loc);
+                }
+
+                while (rc.canSenseLocation(loc) && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent())) {
+                    rc.attack(loc);
+                }
+            }
+        }
+
+        MapLocation bestLoc = null;
+        short bestScore = -9999;
+
+        MapInfo[] infos = rc.senseNearbyMapInfos();
+
+        for (MapInfo info : infos) {
+            if (rc.canAttack(info.getMapLocation()) && !info.isWall() && !info.hasRuin()) {
+                short score = attackProb(rc, info, infos);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestLoc = info.getMapLocation();
+                }
+            }
+        }
+
+        if (bestScore > -10) {
+            if(bestLoc != null && rc.canAttack(bestLoc)) {
+                rc.attack(bestLoc);
+            }
         }
 
         if (!moved) {
             weightedExplore(rc);
+        }
+    }
+
+    private static short attackProb(RobotController rc, MapInfo tile, MapInfo[] infos) throws GameActionException {
+        short probability = 0;
+        MapLocation centerLoc = tile.getMapLocation();
+        for (MapInfo inf : infos) {
+            MapLocation loc = inf.getMapLocation();
+
+            if (!loc.isWithinDistanceSquared(centerLoc, 2)) continue;
+
+            if (inf.hasRuin() && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent())) {
+                probability += 10;
+            } else if (inf.hasRuin() && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam())) {
+                probability -= 50;
+            } else if (inf.hasRuin()) {
+                probability -= 100;
+            }
+
+            PaintType paint = inf.getPaint();
+
+            if (paint.isAlly()) {
+                probability -= 10;
+            } else {
+                probability += 5;
+            }
+        }
+
+        probability -= (short) ((300 - rc.getPaint()) >> 4 );
+
+        return probability;
+    }
+
+    private static void withdrawPaintMicro(RobotController rc, int amount) throws GameActionException {
+        if(detectedTowers[0] == null) {
+            return;
+        }
+        Object[] result = getNearestTower(rc);
+        MapLocation nearestTower = (MapLocation) result[0];
+        rc.setIndicatorString(nearestTower.x + " " + nearestTower.y + " Started Going");
+        while(!rc.canSenseLocation(nearestTower)) {
+            bug2(rc, nearestTower);
+        }
+        while(rc.canSenseLocation(nearestTower) && !rc.canTransferPaint(nearestTower, Math.max(-rc.senseRobotAtLocation(nearestTower).getPaintAmount(), -amount))) {
+            bug2(rc, nearestTower);
+        }
+        rc.setIndicatorString(nearestTower.x + " " + nearestTower.y + " Finished Going");
+        if(rc.canSenseLocation(nearestTower) && (rc.senseRobotAtLocation(nearestTower) != null && rc.senseRobotAtLocation(nearestTower).getTeam().equals(rc.getTeam()))) {
+            rc.transferPaint(nearestTower, Math.max(-rc.senseRobotAtLocation(nearestTower).getPaintAmount(), -amount));
+            rc.setIndicatorString(nearestTower.x + " " + nearestTower.y + " Transferred");
+        } else if(rc.canSenseLocation(nearestTower) && rc.senseRobotAtLocation(nearestTower) == null) {
+            int o = (int) result[1];
+            System.arraycopy(detectedTowers, o + 1, detectedTowers, o, 143 - o);
+            withdrawPaintMicro(rc, amount);
+        }
+    }
+
+    public static Object[] getNearestTower(RobotController rc) {
+        MapLocation returner = detectedTowers[0];
+        int dist = Integer.MAX_VALUE;
+        int k = 0;
+        for(int i = 1; i < head; i++) {
+            int currDist = returner.distanceSquaredTo(detectedTowers[i]);
+            if(currDist < dist) {
+                returner = detectedTowers[i];
+                dist = currDist;
+                k = i;
+            }
+        }
+        return new Object[]{returner, k};
+    }
+
+    public static void senseTowers(RobotController rc) throws GameActionException {
+        for(MapLocation loc : rc.senseNearbyRuins(-1)) {
+            if(rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam()) && (rc.senseRobotAtLocation(loc).getType() == UnitType.LEVEL_ONE_PAINT_TOWER || rc.senseRobotAtLocation(loc).getType() == UnitType.LEVEL_TWO_PAINT_TOWER || rc.senseRobotAtLocation(loc).getType() == UnitType.LEVEL_THREE_PAINT_TOWER)) {
+                boolean isOk = true;
+                for(int i = 0; i < head; i++) {
+                    if(detectedTowers[i].equals(loc)){
+                        isOk = false;
+                        break;
+                    }
+                }
+                if(isOk) {
+                    detectedTowers[head] = loc;
+                    head++;
+                }
+            } else {
+                int o = -1;
+                for(int i = 0; i < head; i++) {
+                    if(detectedTowers[i].equals(loc)){
+                        o = i;
+                        break;
+                    }
+                }
+                if(o > -1) {
+                    System.arraycopy(detectedTowers, o + 1, detectedTowers, o, 143 - o);
+                    head--;
+                }
+            }
         }
     }
 
@@ -101,7 +245,7 @@ public class Splasher {
             if (dirIndex < 0) continue;
 
             PaintType paint = tile.getPaint();
-            if (paint.isEnemy()) {
+            if (paint == PaintType.ENEMY_PRIMARY || paint == PaintType.ENEMY_SECONDARY) {
                 probabilities[dirIndex] += 20; // Higher weight for enemy locations
             } else if (paint.isAlly()) {
                 probabilities[dirIndex] -= 10; // Avoid allied areas
@@ -155,10 +299,11 @@ public class Splasher {
     }
 
     private static void moveToTarget(RobotController rc, MapLocation target) throws GameActionException {
-        Direction dir = PathFind.bugNavigate(rc.getLocation(), target, rc);
+        /*Direction dir = PathFind.bugNavigate(rc.getLocation(), target, rc);
         if (dir != null && rc.canMove(dir)) {
             rc.move(dir);
-        }
+        }*/
+        PathFind.bug2(rc, target);
     }
 
     private static boolean isWithinRange(RobotController rc) throws GameActionException {
