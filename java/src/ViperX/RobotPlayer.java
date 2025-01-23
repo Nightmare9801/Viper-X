@@ -1,146 +1,121 @@
 package ViperX;
 
+import battlecode.common.*;
+
+import java.util.Random;
+
+
+/**
+ * RobotPlayer is the class that describes your main robot strategy.
+ * The run() method inside this class is like your main function: this is what we'll call once your robot
+ * is created!
+ */
 public class RobotPlayer {
+    /**
+     * We will use this variable to count the number of turns this robot has been alive.
+     * You can use static variables like this to save any information you want. Keep in mind that even though
+     * these variables are static, in Battlecode they aren't actually shared between your robots.
+     */
+    static int turnCount = 0;
 
-    // Main run method - entry point for the bot
+    /**
+     * A random number generator.
+     * We will use this RNG to make some random moves. The Random class is provided by the java.util.Random
+     * import at the top of this file. Here, we *seed* the RNG with a constant number (6147); this makes sure
+     * we get the same sequence of numbers every time this code is run. This is very useful for debugging!
+     */
+    static final Random rng = new Random(6147);
+
+    /**
+     * Array containing all the possible movement directions.
+     */
+    static final Direction[] directions = {
+            Direction.NORTH,
+            Direction.NORTHEAST,
+            Direction.EAST,
+            Direction.SOUTHEAST,
+            Direction.SOUTH,
+            Direction.SOUTHWEST,
+            Direction.WEST,
+            Direction.NORTHWEST,
+    };
+
+    /**
+     * run() is the method that is called when a robot is instantiated in the Battlecode world.
+     * It is like the main function for your robot. If this method returns, the robot dies!
+     *
+     * @param rc The RobotController object. You use it to perform actions from this robot, and to get
+     *           information on its current status. Essentially your portal to interacting with the world.
+     **/
     public static void run(RobotController rc) throws GameActionException {
-        switch (rc.getType()) {
-            case HQ:
-                runHQ(rc);
-                break;
-            case PAINTER:
-                runPainter(rc);
-                break;
-            case SOLDIER:
-                runSoldier(rc);
-                break;
-            // Add other unit types if applicable
-        }
-    }
+        //Clock.yield();
+        /*if (visited == null) {
+            visited = new boolean[rc.getMapWidth()][rc.getMapHeight()];
+            map = new short[rc.getMapWidth()][rc.getMapHeight()];
+            enemyActivity = new double[rc.getMapWidth()][rc.getMapHeight()];
+            middleX = visited.length >> 1;
+            middleY = visited[0].length >> 1;
+        }*/
 
-    /**
-     * HQ Logic: Spawns units and directs the team.
-     */
-    private static void runHQ(RobotController rc) throws GameActionException {
+
+        // Hello world! Standard output is very useful for debugging.
+        // Everything you say here will be directly viewable in your terminal when you run a match!
+        //System.out.println("I'm alive");
+
+        // You can also use indicators to save debug notes in replays.
+        rc.setIndicatorString("Hello world!");
+
         while (true) {
+            // This code runs during the entire lifespan of the robot, which is why it is in an infinite
+            // loop. If we ever leave this loop and return from run(), the robot dies! At the end of the
+            // loop, we call Clock.yield(), signifying that we've done everything we want to do.
+
+            turnCount += 1;  // We have now been alive for one more turn!
+
+            // Try/catch blocks stop unhandled exceptions, which cause your robot to explode.
             try {
-                // Spawn painters aggressively
-                if (rc.isBuildReady() && rc.getTeamResources() > RobotType.PAINTER.cost) {
-                    for (Direction dir : Direction.allDirections()) {
-                        if (rc.canBuildRobot(RobotType.PAINTER, dir)) {
-                            rc.buildRobot(RobotType.PAINTER, dir);
-                            break;
-                        }
-                    }
-                }
+                // The same run() function is called for every robot on your team, even if they are
+                // different types. Here, we separate the control depending on the UnitType, so we can
+                // use different strategies on different robots. If you wish, you are free to rewrite
+                // this into a different control structure!
 
-                // Spawn soldiers periodically for defense/offense
-                if (rc.isBuildReady() && rc.getTeamResources() > RobotType.SOLDIER.cost + 10) {
-                    for (Direction dir : Direction.allDirections()) {
-                        if (rc.canBuildRobot(RobotType.SOLDIER, dir)) {
-                            rc.buildRobot(RobotType.SOLDIER, dir);
-                            break;
-                        }
-                    }
-                }
+                //System.out.println("K");
 
-                Clock.yield();
-            } catch (Exception e) {
-                System.out.println("HQ Exception: " + e.getMessage());
+                switch (rc.getType()) {
+                    case SOLDIER:
+                        Soldier.runSoldier(rc);
+                        break;
+                    case MOPPER:
+                        Mopper.runMopper(rc);
+                        break;
+                    case SPLASHER:
+                        Splasher.runSplashers(rc);
+                        break;
+                    default:
+                        Tower.runTower(rc);
+                        break;
+                }
+            } catch (GameActionException e) {
+                // Oh no! It looks like we did something illegal in the Battlecode world. You should
+                // handle GameActionExceptions judiciously, in case unexpected events occur in the game
+                // world. Remember, uncaught exceptions cause your robot to explode!
+                System.out.println("GameActionException");
                 e.printStackTrace();
-            }
-        }
-    }
 
-    /**
-     * Painter Logic: Paints aggressively and explores the map.
-     */
-    private static void runPainter(RobotController rc) throws GameActionException {
-        while (true) {
-            try {
-                // Paint current location if possible
-                if (rc.canInteractWithTile(rc.getLocation())) {
-                    rc.paint(rc.getLocation());
-                }
-
-                // Move towards unpainted tiles
-                MapLocation target = findNearestUnpaintedTile(rc);
-                if (target != null) {
-                    moveTo(rc, target);
-                }
-
-                Clock.yield();
             } catch (Exception e) {
-                System.out.println("Painter Exception: " + e.getMessage());
+                // Oh no! It looks like our code tried to do something bad. This isn't a
+                // GameActionException, so it's more likely to be a bug in our code.
+                System.out.println("Exception");
                 e.printStackTrace();
-            }
-        }
-    }
 
-    /**
-     * Soldier Logic: Defends allies and engages enemies.
-     */
-    private static void runSoldier(RobotController rc) throws GameActionException {
-        while (true) {
-            try {
-                // Attack nearby enemies
-                RobotInfo[] enemies = rc.senseNearbyRobots(rc.getType().sensorRadiusSquared, rc.getTeam().opponent());
-                if (enemies.length > 0) {
-                    if (rc.canAttack(enemies[0].location)) {
-                        rc.attack(enemies[0].location);
-                    }
-                }
-
-                // Move towards allied painters or unguarded zones
-                MapLocation target = findNearestAllyPainterOrUnguardedZone(rc);
-                if (target != null) {
-                    moveTo(rc, target);
-                }
-
+            } finally {
+                // Signify we've done everything we want to do, thereby ending our turn.
+                // This will make our code wait until the next turn, and then perform this loop again.
                 Clock.yield();
-            } catch (Exception e) {
-                System.out.println("Soldier Exception: " + e.getMessage());
-                e.printStackTrace();
             }
+            // End of loop: go back to the top. Clock.yield() has ended, so it's time for another turn!
         }
-    }
 
-    /**
-     * Utility: Finds the nearest unpainted tile.
-     */
-    private static MapLocation findNearestUnpaintedTile(RobotController rc) throws GameActionException {
-        for (Direction dir : Direction.allDirections()) {
-            MapLocation loc = rc.getLocation().add(dir);
-            if (rc.canSenseLocation(loc) && !rc.isTilePainted(loc)) {
-                return loc;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Utility: Finds the nearest ally painter or unguarded zone.
-     */
-    private static MapLocation findNearestAllyPainterOrUnguardedZone(RobotController rc) throws GameActionException {
-        RobotInfo[] allies = rc.senseNearbyRobots(rc.getType().sensorRadiusSquared, rc.getTeam());
-        for (RobotInfo ally : allies) {
-            if (ally.getType() == RobotType.PAINTER) {
-                return ally.location;
-            }
-        }
-        return null; // Default to HQ or other logic if no target
-    }
-
-    /**
-     * Utility: Moves towards a target location.
-     */
-    private static void moveTo(RobotController rc, MapLocation target) throws GameActionException {
-        if (rc.isMoveReady()) {
-            Direction dir = rc.getLocation().directionTo(target);
-            if (rc.canMove(dir)) {
-                rc.move(dir);
-            }
-        }
+        // Your code should never reach here (unless it's intentional)! Self-destruction imminent...
     }
 }
-
