@@ -32,6 +32,7 @@ public class Splasher {
     public static void runSplashers(RobotController rc) throws GameActionException {
         if (visited == null) {
             visited = new boolean[rc.getMapWidth()][rc.getMapHeight()];
+            Exploration.start(rc);
         }
 
         if (!onMission) {
@@ -89,10 +90,10 @@ public class Splasher {
                 MapLocation loc = enemy.getLocation();
                 if (rc.canSenseLocation(loc) && rc.senseMapInfo(loc).hasRuin()) {
                     moveToTarget(rc, loc);
-                }
 
-                while (rc.canSenseLocation(loc) && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent())) {
-                    rc.attack(loc);
+                    while (rc.canSenseLocation(loc) && rc.senseRobotAtLocation(loc) != null && rc.senseRobotAtLocation(loc).getTeam().equals(rc.getTeam().opponent()) && rc.canAttack(loc)) {
+                        rc.attack(loc);
+                    }
                 }
             }
         }
@@ -112,13 +113,25 @@ public class Splasher {
             }
         }
 
-        if (bestScore > -10) {
+        if (bestScore > -30) {
             if(bestLoc != null && rc.canAttack(bestLoc)) {
                 rc.attack(bestLoc);
             }
         }
 
         if (!moved) {
+            //weightedExplore(rc);
+//            MapLocation loc = Exploration.findNearestFrontier(rc);
+//            if (loc != null) {
+//                rc.setIndicatorString(loc.toString());
+//            }
+//            if (loc != null) {
+//                //Exploration.moveToLocation(rc, loc);
+//                bug2(rc, loc);
+//            } else {
+//                weightedExplore(rc);
+//            }
+//            Exploration.updateVisited(rc);
             weightedExplore(rc);
         }
     }

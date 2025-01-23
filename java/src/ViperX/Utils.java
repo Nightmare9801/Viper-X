@@ -38,6 +38,8 @@ public class Utils {
         return new MapLocation(loc.x, k - loc.y);
     }
 
+
+
     public static MapLocation getVerticalSymmetricalLocation(MapLocation loc, int[][] map) {
         int u = map.length - 1;
         int k = map[0].length - 1;

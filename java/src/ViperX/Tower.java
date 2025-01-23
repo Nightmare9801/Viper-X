@@ -144,7 +144,7 @@ public class Tower {
                     rc.buildRobot(UnitType.SOLDIER, nextLoc);
                     double r = Math.random();
                     double correction =  -((double) rc.getMapHeight() + rc.getMapWidth()) / 50 + ((double) rc.getRoundNum()) / 2000;
-                    if (r < 0.5 + correction) {
+                    if (r < 0.3 + correction) {
                         for (int i : encoded) {
                             if (rc.canSendMessage(nextLoc, i)) {
                                 rc.sendMessage(nextLoc, i);

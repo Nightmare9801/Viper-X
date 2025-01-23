@@ -136,6 +136,22 @@ public final class DynamicArray<Element> {
         array = Arrays.copyOf(array, requiredLength);
     }
 
+    /**
+     * Sorts the elements in the dynamic array using natural ordering.
+     */
+    public void sort() {
+        Arrays.sort((Element[]) array, 0, size, null); // Sort only up to the current size
+    }
+
+    /**
+     * Sorts the elements in the dynamic array using a custom comparator.
+     *
+     * @param comparator Comparator to define the sort order
+     */
+    public void sort(java.util.Comparator<? super Element> comparator) {
+        Arrays.sort((Element[]) array, 0, size, comparator);
+    }
+
     @Override
     public boolean equals(Object o) {
         if (o == null || getClass() != o.getClass()) return false;

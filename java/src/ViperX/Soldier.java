@@ -2,6 +2,8 @@ package ViperX;
 
 import battlecode.common.*;
 
+import java.util.Comparator;
+import java.util.PriorityQueue;
 import java.util.Random;
 
 import static ViperX.PathFind.bug2;
@@ -23,6 +25,8 @@ public class Soldier {
 
     public boolean xOry = false;
 
+    static Sector[] sectors = null;
+
     static MapInfo currRuin = null;
 
     static MapLocation currTarget;
@@ -34,7 +38,9 @@ public class Soldier {
 
     static boolean fullDone = false;
 
-    static DynamicArray<MapLocation> builtLoc = new DynamicArray<>();
+    private static boolean[][] visitedLocations;  // Use a boolean array to track visited locations
+    private static int mapWidth;
+    private static int mapHeight;
 
     static final Direction[] directions = {
             Direction.NORTH,
@@ -48,6 +54,22 @@ public class Soldier {
     };
 
     public static void runSoldier(RobotController rc) throws GameActionException {
+
+        if ( sectors == null ) {
+            sectors = new Sector[225];
+            /*for (int x = 0; x < rc.getMapWidth(); x++) {
+                for(int y = 0; y < rc.getMapHeight(); y++) {
+                    sectors[15 * (x >> 2) + (y >> 2)] = new Sector(false, (short) 0, false);
+                }
+            }*/
+            Exploration.start(rc);
+        }
+
+        Exploration.updateVisited(rc);
+
+        mapHeight = rc.getMapHeight();
+        mapWidth = rc.getMapWidth();
+
         if (Utils.detectedTowers[0] == null) {
             Utils.senseTowers(rc);
         }
@@ -109,6 +131,11 @@ public class Soldier {
                             }
                         }
                     }
+
+                    /*if ((rc.getRoundNum() & 0b111) == 0) {
+                        updateSectors(rc);
+                    }*/
+
                     return;
                 }
                 case Type.RESOURCER -> {
@@ -118,7 +145,11 @@ public class Soldier {
                     return;
                 }
                 case Type.LINEFOLLOWER -> {
+                    if ( (rc.getRoundNum() & 0b111) == 0 ){
+                        builder(rc);
+                    }
                     paintAlongLine(rc);
+                    Utils.senseTowers(rc);
                     return;
                 }
             }
@@ -128,9 +159,24 @@ public class Soldier {
     }
 
     private static void paintAlongLine(RobotController rc) throws GameActionException {
+        MapLocation currLoc = rc.getLocation();
+
+        if (rc.getPaint() < 20) {
+            Utils.withdrawPaint(rc, 150);
+            if (rc.getPaint() < 20) {
+                Utils.withdrawPaintMicro(rc, 150);
+            }
+            while (!rc.getLocation().equals(currLoc)) {
+                        /*Direction dir = PathFind.bugNavigate(rc.getLocation(), loc, rc);
+                        if (dir != null && rc.canMove(dir)) {
+                            rc.move(dir);
+                        }*/
+                bug2(rc, currLoc);
+            }
+        }
         // Lightweight queue and visited tracking using arrays
         Queue<MapLocation> queue = new Queue<>(rc.getMapHeight() * rc.getMapWidth()); // Fixed capacity for simplicity
-        DynamicArray<MapLocation> visited = new DynamicArray<>(1000);
+        DynamicArray<MapLocation> visited = new DynamicArray<>(rc.getMapHeight() * rc.getMapWidth());
 
         // Add the initial location to the queue
         MapLocation start = rc.getLocation();
@@ -185,6 +231,18 @@ public class Soldier {
         fullDone = true;
     }
 
+    public static void updateSectors(RobotController rc) throws GameActionException {
+        for (MapInfo info : rc.senseNearbyMapInfos()) {
+            MapLocation loc = info.getMapLocation();
+            int i = 15 * (loc.x >> 2) + loc.y;
+            if (sectors[i] != null) {
+                sectors[i].update(rc, info);
+            } else {
+                sectors[i] = new Sector(false, (short)0, true);
+                sectors[i].update(rc, info);
+            }
+        }
+    }
 
     private static void attackBasedOnPaint(RobotController rc, MapLocation loc) throws GameActionException {
         boolean colorToBePainted = typePaint(loc);
@@ -203,7 +261,7 @@ public class Soldier {
     }
 
     private static void resourcer(RobotController rc) throws GameActionException {
-        rc.setIndicatorString("TYPE : RESOURCER");
+        //rc.setIndicatorString("TYPE : RESOURCER");
         for (MapInfo info : rc.senseNearbyMapInfos()) {
             MapLocation loc = info.getMapLocation();
             // Check if it's part of the valid pattern
@@ -238,6 +296,7 @@ public class Soldier {
                             rc.move(dir);
                         }*/
                         bug2(rc, loc);
+                        Exploration.updateVisited(rc);
                     }
                 }
 
@@ -256,16 +315,7 @@ public class Soldier {
         }
     }
 
-    private static boolean builder(RobotController rc) throws GameActionException {
-        //System.out.println(onMission + " Somehow off mission");
-
-        //int paintScore = (200 - rc.getPaint()) * (rc.getRoundNum() - 1000);
-
-            /*if(rc.getPaint() < 50) {
-                //withdrawPaintMicro(rc, 50);
-                //Utils.withdrawPaint(rc, 150);
-            }*/
-
+    public static boolean builder(RobotController rc) throws GameActionException {
         buildTowerIfPossible(rc);
         MapLocation currentLocation = rc.getLocation();
 
@@ -282,34 +332,130 @@ public class Soldier {
                 }
             }
         } else {
-            Direction dir = directions[rng.nextInt(directions.length)];
-            MapLocation nextLoc = currentLocation.add(dir);
-            if (rc.canMove(dir)) {
-                rc.move(dir);
+            if (currRuin == null) {
+                MapLocation loc = Exploration.findNearestFrontier(rc);
+                if (loc != null) {
+                    rc.setIndicatorString(loc.toString());
+                }
+                if (loc != null) {
+                    //Exploration.moveToLocation(rc, loc);
+                    bug2(rc, loc);
+                } else {
+                    Direction dir = directions[rng.nextInt(8)];
+                    if (rc.canMove(dir)) {
+                        rc.move(dir);
+                    }
+                }
+            } else {
+                Direction dir = directions[rng.nextInt(8)];
+                if (rc.canMove(dir)) {
+                    rc.move(dir);
+                }
             }
+            Exploration.updateVisited(rc);
         }
 
-        // Try to paint beneath us as we walk to avoid paint penalties
-        // Avoid wasting paint by re-painting ally tiles
-        //boolean hasAttcked = false;
         MapLocation currLoc = rc.getLocation();
         MapInfo currentTile = rc.senseMapInfo(currLoc);
         if (!currentTile.getPaint().isAlly() && rc.canAttack(currLoc)) {
             rc.attack(currLoc, typePaint(currLoc));
             return true;
         }
-
-            /*if(!hasAttcked) {
-                for(MapInfo info : rc.senseNearbyMapInfos()) {
-                    if(info.getPaint() == PaintType.EMPTY && !info.hasRuin() && !info.isWall()) {
-                        MapLocation loc = info.getMapLocation();
-                        if(rc.canAttack(loc)) {
-                            rc.attack(loc);
-                        }
-                    }
-                }
-            }*/
         return false;
+    }
+
+    private static MapLocation getNextTarget(RobotController rc) throws GameActionException {
+        double highestPriority = -9999;
+        MapLocation currentLocation = rc.getLocation();
+        MapLocation targetLoc = null;
+
+        for ( int i = 0; i < 225; i++ ) {
+            if (sectors[i] != null) {
+                double priority = sectors[i].getEmptyPaint() * 30 + (sectors[i].hasVisited() ? -30 : +60);
+                MapLocation loc = new MapLocation((i / 15) << 2, (i % 15) << 2);
+                if (currentLocation.distanceSquaredTo(loc) != 0) {
+                    priority /= currentLocation.distanceSquaredTo(loc);
+                }
+
+                System.out.println("Priority: " + priority + "ID : " + rc.getID());
+
+                if (currentLocation.equals(loc)) {
+                    continue;
+                }
+
+                if (rc.canSenseLocation(loc) && !rc.senseMapInfo(loc).isPassable()) {
+                    continue;
+                }
+
+                if (priority > highestPriority) {
+                    highestPriority = priority;
+                    targetLoc = loc;
+                }
+            }
+        }
+        return targetLoc;
+    }
+
+    // Method to find the nearest unvisited location using A* inspired approach
+    private static MapLocation findNearestUnvisitedLocation(MapLocation currentLocation) throws GameActionException {
+        // Priority queue to explore locations based on their Manhattan distance and exploration status
+        PriorityQueue<MapLocation> priorityQueue = new PriorityQueue<>(new Comparator<>() {
+            @Override
+            public int compare(MapLocation loc1, MapLocation loc2) {
+                // Compare based on Manhattan distance and whether the location is unexplored
+                int dist1 = currentLocation.distanceSquaredTo(loc1);
+                int dist2 = currentLocation.distanceSquaredTo(loc2);
+                return Integer.compare(dist1, dist2);
+            }
+        });
+
+        // Add the current location to the priority queue
+        priorityQueue.add(currentLocation);
+
+        // Explore neighbors
+        while (!priorityQueue.isEmpty()) {
+            MapLocation current = priorityQueue.poll();
+
+            // Explore neighbors in 4 cardinal directions (up, down, left, right)
+            for (Direction dir : Direction.values()) {
+                MapLocation neighbor = current.add(dir);
+
+                // Ensure the neighbor is within bounds
+                if (neighbor.x >= 0 && neighbor.x < mapWidth && neighbor.y >= 0 && neighbor.y < mapHeight) {
+                    // If it's unexplored, prioritize it for future exploration
+                    if (!visitedLocations[neighbor.x][neighbor.y]) {
+                        return neighbor;
+                    }
+
+                    // Add the neighbor to the priority queue for further exploration
+                    priorityQueue.add(neighbor);
+                }
+            }
+        }
+
+        return null;  // No unvisited location found
+    }
+
+    // Helper method to move towards a target location
+    private static void moveTowardsLocation(RobotController rc, MapLocation currentLocation, MapLocation targetLocation) throws GameActionException {
+        // Calculate direction towards the target
+        Direction dir = currentLocation.directionTo(targetLocation);
+
+        // If the robot can move in that direction, move towards the target
+        if (rc.canMove(dir)) {
+            rc.move(dir);
+        } else {
+            // If the robot can't move in the exact direction, try adjacent directions
+            for (Direction adjDir : Direction.values()) {
+                if (rc.canMove(adjDir)) {
+                    rc.move(adjDir);
+                    break;  // Move in the first available direction
+                }
+            }
+        }
+
+        // Mark the location as visited
+        visitedLocations[currentLocation.x][currentLocation.y] = true;
     }
 
     public static boolean typePaint(MapLocation loc) {
