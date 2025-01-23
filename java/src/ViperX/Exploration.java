@@ -1,14 +1,8 @@
 package ViperX;
 
-import battlecode.common.MapLocation;
-import battlecode.common.RobotController;
-import battlecode.common.Direction;
-import battlecode.common.GameActionException;
-import battlecode.common.PaintType;
+import battlecode.common.*;
 
-import java.util.HashSet;
 import java.util.Random;
-import java.util.Set;
 
 public class Exploration {
     private static boolean[][] visited; // Tracks visited locations
@@ -16,13 +10,8 @@ public class Exploration {
     private static int mapWidth;
     private static int mapHeight;
     private static MapLocation center;
-    private static final double ALPHA = 0.7; // Weight for distance to current position
-    private static final double BETA_BASE = 0.2; // Base weight for distance to center
-    private static final double GAMMA_BASE = 0.5; // Base weight for recency of visits
-    private static final double CORNER_WEIGHT = 0.3; // Additional weight for unexplored corners
-    private static final double PAINTED_PENALTY = 1000.0; // High penalty for painted areas
     private static Queue<MapLocation> frontierQueue; // Queue for storing frontiers
-    static Random rng;
+    private static Random rng;
 
     private static Direction currentDirection = Direction.NORTH; // Start facing North
     private static MapLocation lastLocation = null; // Track the last location visited
@@ -36,7 +25,7 @@ public class Exploration {
         frontierQueue = new Queue<>(mapWidth * mapHeight); // Initialize the queue with max capacity
         rng = new Random(rc.getID());
         center = new MapLocation(mapWidth >> 1, mapHeight >> 1);
-        currentDirection = Direction.values()[rng.nextInt(8)];
+        currentDirection = Direction.values()[rng.nextInt(8)]; // Randomize initial direction
     }
 
     // Mark the current location as visited
@@ -47,21 +36,38 @@ public class Exploration {
         lastLocation = current; // Save last visited location
     }
 
-    // Move in a Hamiltonian cycle-like manner
     public static void moveInHamiltonianCycle(RobotController rc) throws GameActionException {
         MapLocation current = rc.getLocation();
 
         // Check if stuck (no movement in recent turns)
-        if (isStuck()) {
-            // Randomize direction to break out of stuck condition
-            randomizeDirection();
-            stuckCounter = 0; // Reset stuck counter after changing direction
-        }
-
-        // Check for boundary condition to prevent getting stuck
-        if (isAtBoundary(rc)) {
-            // If the robot is stuck near a boundary, switch direction
+        if (isStuck(rc)) {
+            // If stuck, prioritize opposite direction
             currentDirection = currentDirection.opposite();
+
+            // Try moving in the opposite direction
+            MapLocation oppositeLocation = current.add(currentDirection);
+            if (isValidLocation(oppositeLocation) && rc.canMove(currentDirection) && !isPainted(rc, oppositeLocation)) {
+                rc.move(currentDirection);
+                updateVisited(rc);
+                stuckCounter = 0; // Reset stuck counter
+                return;
+            }
+
+            // If still stuck, explore all directions
+            for (Direction dir : Direction.allDirections()) {
+                MapLocation potentialLocation = current.add(dir);
+                if (isValidLocation(potentialLocation) && rc.canMove(dir) && !visited[potentialLocation.x][potentialLocation.y] && !isPainted(rc, potentialLocation)) {
+                    currentDirection = dir; // Update direction
+                    rc.move(dir);
+                    updateVisited(rc);
+                    stuckCounter = 0; // Reset stuck counter
+                    return;
+                }
+            }
+
+            // If no valid move, increment stuck counter and return
+            stuckCounter++;
+            return;
         }
 
         // Move in the current direction
@@ -69,21 +75,7 @@ public class Exploration {
 
         // If the next location is invalid, painted, or occupied, switch direction
         if (!isValidLocation(nextLocation) || isPainted(rc, nextLocation) || rc.isLocationOccupied(nextLocation) || !rc.canMove(currentDirection)) {
-            // Try rotating to a new direction
-            currentDirection = currentDirection.rotateRight();
-            nextLocation = current.add(currentDirection);
-
-            // If still invalid, painted, or occupied, or cannot move, try rotating left
-            if (!isValidLocation(nextLocation) || isPainted(rc, nextLocation) || rc.isLocationOccupied(nextLocation) || !rc.canMove(currentDirection)) {
-                currentDirection = currentDirection.rotateLeft().rotateLeft();
-                nextLocation = current.add(currentDirection);
-            }
-        }
-
-        // Ensure we haven't visited this location yet
-        if (visited[nextLocation.x][nextLocation.y]) {
-            // If we've visited the location, reverse direction
-            currentDirection = currentDirection.opposite();
+            currentDirection = findNextValidDirection(rc, current); // Find a valid direction
             nextLocation = current.add(currentDirection);
         }
 
@@ -102,12 +94,6 @@ public class Exploration {
         return loc.x >= 0 && loc.x < mapWidth && loc.y >= 0 && loc.y < mapHeight;
     }
 
-    // Check if the robot is at a boundary or corner
-    private static boolean isAtBoundary(RobotController rc) {
-        MapLocation current = rc.getLocation();
-        return current.x <= 1 || current.x >= mapWidth - 2 || current.y <= 1 || current.y >= mapHeight - 2;
-    }
-
     // Check if a location is painted
     private static boolean isPainted(RobotController rc, MapLocation loc) throws GameActionException {
         return rc.canSenseLocation(loc) && rc.senseMapInfo(loc).getPaint() != PaintType.EMPTY;
@@ -119,55 +105,31 @@ public class Exploration {
     }
 
     // Detect if the robot is stuck (no movement in recent turns)
-    private static boolean isStuck() {
-        return stuckCounter >= 5; // If the robot hasn't moved for 5 turns, it's considered stuck
+    private static boolean isStuck(RobotController rc) {
+        return lastLocation != null && rc.getLocation().equals(lastLocation) && stuckCounter >= 3;
     }
 
-    // Revisit locations if they decay in value over time (based on priority)
-    private static double calculatePriority(RobotController rc, MapLocation loc) throws GameActionException {
-        if (isPainted(rc, loc)) {
-            return PAINTED_PENALTY;
+    // Find the next valid direction to move (randomized order)
+    private static Direction findNextValidDirection(RobotController rc, MapLocation current) throws GameActionException {
+        Direction[] directions = Direction.values(); // All possible directions
+        shuffleArray(directions); // Shuffle the directions
+
+        for (Direction direction : directions) {
+            if (rc.canMove(direction)) {
+                return direction;
+            }
         }
 
-        double distanceToCurrent = rc.getLocation().distanceSquaredTo(loc);
-        double distanceToCenter = center.distanceSquaredTo(loc) * 2000.0 / rc.getRoundNum();
-
-        // Dynamic scaling of GAMMA and BETA
-        double dynamicGamma = calculateDynamicGamma(rc, loc);
-        double dynamicBeta = calculateDynamicBeta(rc, loc);
-
-        // Corner and edge prioritization
-        double cornerBonus = calculateCornerBonus(loc) - rc.getRoundNum() / 200.0;
-
-        // Recency calculation
-        int currentRound = rc.getRoundNum();
-        int lastVisitedRound = lastVisited[loc.x][loc.y];
-        double recency = currentRound - lastVisitedRound;
-
-        // Combine distances with weights, recency, and corner bonus
-        return ALPHA * distanceToCurrent + dynamicBeta * distanceToCenter - dynamicGamma * recency - cornerBonus;
+        return currentDirection; // Default to current direction if no valid moves found
     }
 
-    private static double calculateDynamicGamma(RobotController rc, MapLocation loc) {
-        double distanceToCenter = center.distanceSquaredTo(rc.getLocation());
-        double maxDistance = Math.max(mapWidth, mapHeight) * Math.max(mapWidth, mapHeight);
-
-        // Increase GAMMA as the robot gets closer to the center
-        return GAMMA_BASE * (1 - distanceToCenter / maxDistance);
-    }
-
-    private static double calculateDynamicBeta(RobotController rc, MapLocation loc) {
-        double distanceToCenter = center.distanceSquaredTo(loc);
-        double maxDistance = Math.max(mapWidth, mapHeight) * Math.max(mapWidth, mapHeight);
-
-        // Increase BETA as the robot moves further from the center
-        return BETA_BASE * (distanceToCenter / maxDistance);
-    }
-
-    private static double calculateCornerBonus(MapLocation loc) {
-        int dx = Math.min(loc.x, mapWidth - 1 - loc.x); // Distance to nearest vertical edge
-        int dy = Math.min(loc.y, mapHeight - 1 - loc.y); // Distance to nearest horizontal edge
-
-        return CORNER_WEIGHT / Math.max(1, dx + dy); // High weight for corners
+    // Shuffle an array of directions
+    private static void shuffleArray(Direction[] array) {
+        for (int i = array.length - 1; i > 0; i--) {
+            int j = rng.nextInt(i + 1);
+            Direction temp = array[i];
+            array[i] = array[j];
+            array[j] = temp;
+        }
     }
 }

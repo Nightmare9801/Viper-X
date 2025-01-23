@@ -322,27 +322,33 @@ public class Soldier {
         // Move and attack randomly if no ruin is available
         // Attack logic
         RobotInfo[] enemyRobots = rc.senseNearbyRobots(-1, rc.getTeam().opponent());
-        if (enemyRobots.length != 0) {
-
-            for (RobotInfo enemyRobot : enemyRobots) {
-                MapLocation loc = enemyRobot.getLocation();
-                if (rc.senseMapInfo(loc).hasRuin() && rc.canAttack(loc)) {
-                    attack(rc, loc);
+        for (RobotInfo enemyRobot : enemyRobots) {
+            MapLocation loc = enemyRobot.getLocation();
+            if (rc.senseMapInfo(loc).hasRuin() && rc.canAttack(loc)) {
+                attack(rc, loc);
+            }
+            int counter = 0;
+            while (enemyRobot.health > 0) {
+                attack(rc, loc);
+                counter ++;
+                if (counter > 40) {
                     break;
                 }
             }
-        } else {
-            if (currRuin == null) {
-                Exploration.moveInHamiltonianCycle(rc);
-            } else {
-                Direction dir = directions[rng.nextInt(8)];
-                if (rc.canMove(dir)) {
-                    rc.move(dir);
-                }
-                rc.setIndicatorString("MOVING BY RANDOM");
+            if (counter != 0) {
+                break;
             }
-            Exploration.updateVisited(rc);
         }
+        if (currRuin == null) {
+            Exploration.moveInHamiltonianCycle(rc);
+        } else {
+            Direction dir = directions[rng.nextInt(8)];
+            if (rc.canMove(dir)) {
+                rc.move(dir);
+            }
+            rc.setIndicatorString("MOVING BY RANDOM");
+        }
+        Exploration.updateVisited(rc);
 
         MapLocation currLoc = rc.getLocation();
         MapInfo currentTile = rc.senseMapInfo(currLoc);
