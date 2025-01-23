@@ -4,6 +4,7 @@ import battlecode.common.MapLocation;
 import battlecode.common.RobotController;
 import battlecode.common.Direction;
 import battlecode.common.GameActionException;
+import battlecode.common.PaintType;
 
 import java.util.HashSet;
 import java.util.Random;
@@ -19,8 +20,13 @@ public class Exploration {
     private static final double BETA_BASE = 0.2; // Base weight for distance to center
     private static final double GAMMA_BASE = 0.5; // Base weight for recency of visits
     private static final double CORNER_WEIGHT = 0.3; // Additional weight for unexplored corners
+    private static final double PAINTED_PENALTY = 1000.0; // High penalty for painted areas
     private static Queue<MapLocation> frontierQueue; // Queue for storing frontiers
     static Random rng;
+
+    private static Direction currentDirection = Direction.NORTH; // Start facing North
+    private static MapLocation lastLocation = null; // Track the last location visited
+    private static int stuckCounter = 0; // Counter to detect if the robot is stuck
 
     public static void start(RobotController rc) {
         mapWidth = rc.getMapWidth();
@@ -30,6 +36,7 @@ public class Exploration {
         frontierQueue = new Queue<>(mapWidth * mapHeight); // Initialize the queue with max capacity
         rng = new Random(rc.getID());
         center = new MapLocation(mapWidth >> 1, mapHeight >> 1);
+        currentDirection = Direction.values()[rng.nextInt(8)];
     }
 
     // Mark the current location as visited
@@ -37,97 +44,91 @@ public class Exploration {
         MapLocation current = rc.getLocation();
         visited[current.x][current.y] = true;
         lastVisited[current.x][current.y] = rc.getRoundNum(); // Update last visited round
+        lastLocation = current; // Save last visited location
     }
 
-    // Find the nearest unexplored frontier
-    public static MapLocation findNearestFrontier(RobotController rc) throws GameActionException {
+    // Move in a Hamiltonian cycle-like manner
+    public static void moveInHamiltonianCycle(RobotController rc) throws GameActionException {
         MapLocation current = rc.getLocation();
-        frontierQueue.clear(); // Reset the frontier queue before starting BFS
 
-        frontierQueue.enqueue(current); // Start from the current location
-        Set<MapLocation> visitedQueue = new HashSet<>();
-        visitedQueue.add(current);
+        // Check if stuck (no movement in recent turns)
+        if (isStuck()) {
+            // Randomize direction to break out of stuck condition
+            randomizeDirection();
+            stuckCounter = 0; // Reset stuck counter after changing direction
+        }
 
-        while (!frontierQueue.isEmpty()) {
-            MapLocation loc = frontierQueue.dequeue();
+        // Check for boundary condition to prevent getting stuck
+        if (isAtBoundary(rc)) {
+            // If the robot is stuck near a boundary, switch direction
+            currentDirection = currentDirection.opposite();
+        }
 
-            if (isFrontier(loc)) {
-                return loc;
-            }
+        // Move in the current direction
+        MapLocation nextLocation = current.add(currentDirection);
 
-            // Explore adjacent locations
-            DynamicArray<MapLocation> neighbors = new DynamicArray<>();
-            for (Direction dir : Direction.values()) {
-                MapLocation next = loc.add(dir);
+        // If the next location is invalid, painted, or occupied, switch direction
+        if (!isValidLocation(nextLocation) || isPainted(rc, nextLocation) || rc.isLocationOccupied(nextLocation) || !rc.canMove(currentDirection)) {
+            // Try rotating to a new direction
+            currentDirection = currentDirection.rotateRight();
+            nextLocation = current.add(currentDirection);
 
-                if (isValidLocation(next) && !visitedQueue.contains(next)) {
-                    // Check if the target can be sensed, is not a ruin or wall, and is not off the map
-                    if (rc.canSenseLocation(next) && rc.senseMapInfo(next).isPassable() && !rc.isLocationOccupied(next)) {
-                        neighbors.add(next);
-                    }
-                }
-            }
-
-            // Sort neighbors by priority (closer locations and less recently visited first)
-            neighbors.sort((a, b) -> {
-                try {
-                    return Double.compare(
-                            calculatePriority(rc, a), calculatePriority(rc, b));
-                } catch (GameActionException e) {
-                    throw new RuntimeException(e);
-                }
-            });
-
-            // Shuffle the list to add some randomness in the direction exploration order
-            shuffle(rc, neighbors);
-
-            // Add the sorted and shuffled neighbors to the frontier queue
-            for (int i = 0; i < neighbors.getSize(); i++) {
-                MapLocation next = neighbors.get(i);
-                frontierQueue.enqueue(next);
-                visitedQueue.add(next);
+            // If still invalid, painted, or occupied, or cannot move, try rotating left
+            if (!isValidLocation(nextLocation) || isPainted(rc, nextLocation) || rc.isLocationOccupied(nextLocation) || !rc.canMove(currentDirection)) {
+                currentDirection = currentDirection.rotateLeft().rotateLeft();
+                nextLocation = current.add(currentDirection);
             }
         }
-        return null; // No frontier found
-    }
 
-    // Check if the location is a frontier (next to unexplored terrain)
-    public static boolean isFrontier(MapLocation loc) {
-        if (!isValidLocation(loc) || visited[loc.x][loc.y]) {
-            return false;
+        // Ensure we haven't visited this location yet
+        if (visited[nextLocation.x][nextLocation.y]) {
+            // If we've visited the location, reverse direction
+            currentDirection = currentDirection.opposite();
+            nextLocation = current.add(currentDirection);
         }
-        for (Direction dir : Direction.values()) {
-            MapLocation adjacent = loc.add(dir);
-            if (isValidLocation(adjacent) && !visited[adjacent.x][adjacent.y]) {
-                return true;
-            }
-        }
-        return false;
-    }
 
-    // Move towards the specified location
-    public static void moveToLocation(RobotController rc, MapLocation target) throws GameActionException {
-        if (rc.canMove(rc.getLocation().directionTo(target))) {
-            rc.move(rc.getLocation().directionTo(target));
+        // Move to the next location if valid
+        if (isValidLocation(nextLocation) && rc.canMove(currentDirection)) {
+            rc.move(currentDirection); // Move in the valid direction
+            updateVisited(rc);
+            stuckCounter = 0; // Reset stuck counter if the robot has moved
+        } else {
+            stuckCounter++; // Increment stuck counter if no movement was made
         }
     }
 
-    // Check if the location is within map bounds
+    // Check if the location is valid (within map bounds)
     public static boolean isValidLocation(MapLocation loc) {
         return loc.x >= 0 && loc.x < mapWidth && loc.y >= 0 && loc.y < mapHeight;
     }
 
-    private static void shuffle(RobotController rc, DynamicArray<MapLocation> array) {
-        // Simple shuffle using Fisher-Yates algorithm
-        for (int i = array.getSize() - 1; i > 0; i--) {
-            int j = rng.nextInt(i + 1);
-            MapLocation temp = array.get(i);
-            array.set(i, array.get(j));
-            array.set(j, temp);
-        }
+    // Check if the robot is at a boundary or corner
+    private static boolean isAtBoundary(RobotController rc) {
+        MapLocation current = rc.getLocation();
+        return current.x <= 1 || current.x >= mapWidth - 2 || current.y <= 1 || current.y >= mapHeight - 2;
     }
 
+    // Check if a location is painted
+    private static boolean isPainted(RobotController rc, MapLocation loc) throws GameActionException {
+        return rc.canSenseLocation(loc) && rc.senseMapInfo(loc).getPaint() != PaintType.EMPTY;
+    }
+
+    // Randomize direction when stuck
+    private static void randomizeDirection() {
+        currentDirection = Direction.values()[rng.nextInt(Direction.values().length)];
+    }
+
+    // Detect if the robot is stuck (no movement in recent turns)
+    private static boolean isStuck() {
+        return stuckCounter >= 5; // If the robot hasn't moved for 5 turns, it's considered stuck
+    }
+
+    // Revisit locations if they decay in value over time (based on priority)
     private static double calculatePriority(RobotController rc, MapLocation loc) throws GameActionException {
+        if (isPainted(rc, loc)) {
+            return PAINTED_PENALTY;
+        }
+
         double distanceToCurrent = rc.getLocation().distanceSquaredTo(loc);
         double distanceToCenter = center.distanceSquaredTo(loc) * 2000.0 / rc.getRoundNum();
 
@@ -136,7 +137,7 @@ public class Exploration {
         double dynamicBeta = calculateDynamicBeta(rc, loc);
 
         // Corner and edge prioritization
-        double cornerBonus = calculateCornerBonus(loc);
+        double cornerBonus = calculateCornerBonus(loc) - rc.getRoundNum() / 200.0;
 
         // Recency calculation
         int currentRound = rc.getRoundNum();

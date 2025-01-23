@@ -37,8 +37,11 @@ public class Mopper {
     public static void runMopper(RobotController rc) throws GameActionException {
 
         if (middleX == 0 || middleY == 0) {
-            middleX = rc.getMapWidth() >> 1;
-            middleY = rc.getMapHeight() >> 1;
+            visited = new boolean[rc.getMapWidth()][rc.getMapHeight()];
+            map = new short[rc.getMapWidth()][rc.getMapHeight()];
+            enemyActivity = new double[rc.getMapWidth()][rc.getMapHeight()];
+            middleX = visited.length >> 1;
+            middleY = visited[0].length >> 1;
         }
 
         Message[] msgs = rc.readMessages(-1);

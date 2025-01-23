@@ -156,7 +156,7 @@ public class Tower {
                         }
                     } else if (r < 0.75) {
                         if(rc.canSendMessage(nextLoc, 0b1 << 22)) {
-                            rc.sendMessage(nextLoc, 0b1 << 22);
+                            //rc.sendMessage(nextLoc, 0b1 << 22);
                         }
                     }
                     numSoldier++;

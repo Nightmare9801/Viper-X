@@ -327,30 +327,19 @@ public class Soldier {
             for (RobotInfo enemyRobot : enemyRobots) {
                 MapLocation loc = enemyRobot.getLocation();
                 if (rc.senseMapInfo(loc).hasRuin() && rc.canAttack(loc)) {
-                    rc.attack(loc);
+                    attack(rc, loc);
                     break;
                 }
             }
         } else {
             if (currRuin == null) {
-                MapLocation loc = Exploration.findNearestFrontier(rc);
-                if (loc != null) {
-                    rc.setIndicatorString(loc.toString());
-                }
-                if (loc != null) {
-                    //Exploration.moveToLocation(rc, loc);
-                    bug2(rc, loc);
-                } else {
-                    Direction dir = directions[rng.nextInt(8)];
-                    if (rc.canMove(dir)) {
-                        rc.move(dir);
-                    }
-                }
+                Exploration.moveInHamiltonianCycle(rc);
             } else {
                 Direction dir = directions[rng.nextInt(8)];
                 if (rc.canMove(dir)) {
                     rc.move(dir);
                 }
+                rc.setIndicatorString("MOVING BY RANDOM");
             }
             Exploration.updateVisited(rc);
         }
@@ -732,39 +721,44 @@ public class Soldier {
         int dsquared = rc.getLocation().distanceSquaredTo(targetEnemyRuin);
 
         if (dsquared <= 8) {
+            // Attack the enemy
             if (rc.canAttack(targetEnemyRuin)) {
                 rc.attack(targetEnemyRuin);
             }
 
-            Direction dir = rc.getLocation().directionTo(targetEnemyRuin).opposite();
+            // Move away from the enemy ruin
 
-            if (rc.canMove(dir)) {
-                rc.move(dir);
-            } else if (rc.canMove(dir.rotateLeft())) {
-                rc.move(dir.rotateLeft());
-            } else if (rc.canMove(dir.rotateRight())) {
-                rc.move(dir.rotateRight());
+            Direction away = rc.getLocation().directionTo(targetEnemyRuin).opposite();
+
+            if (rc.canMove(away)) {
+                rc.move(away);
+            } else if (rc.canMove(away.rotateLeft())) {
+                rc.move(away.rotateLeft());
+            } else if (rc.canMove(away.rotateRight())) {
+                rc.move(away.rotateRight());
             }
+
         } else {
-            boolean moved = false;
+            // Check if any adjacent tiles are within attack radius of the tower
 
             for (Direction d : directions) {
-                MapLocation nextLoc = rc.getLocation().add(d);
+                MapLocation newLoc = rc.getLocation().add(d);
 
-                if (nextLoc.distanceSquaredTo(targetEnemyRuin) <= 8 && rc.canMove(d)) {
-                    rc.move(d);
-                    moved = true;
-                    break;
+                if (newLoc.isWithinDistanceSquared(targetEnemyRuin, 8)) {
+                    if (rc.canMove(d)) {
+                        rc.move(d);
+
+                        if (rc.canAttack(targetEnemyRuin)) {
+                            rc.attack(targetEnemyRuin);
+                        }
+
+                        break;
+                    }
                 }
             }
 
-            if (!moved) {
-                bug2(rc, targetEnemyRuin);
-            }
-
-            if (rc.canAttack(targetEnemyRuin)) {
-                rc.attack(targetEnemyRuin);
-            }
+            // Else too far, so move towards the enemy ruin
+            bug2(rc, targetEnemyRuin);
         }
     }
 
