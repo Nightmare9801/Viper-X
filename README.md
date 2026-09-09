@@ -1,4 +1,4 @@
-# Battlecode 2026: Team Viper X 🐍⚔️
+# Battlecode 2026: Team Viper X ⚔️
 
 Welcome to the official repository for **Team Viper X**. This repository contains our custom bot scaffold and logic built for the **MIT Battlecode 2026** competition.
 
